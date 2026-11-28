@@ -1080,17 +1080,23 @@ try {
 
     // panel_id و sub_link برای پنل درست (پاسارگاد / فرداد / …)
     try {
-        $stmt = $db->prepare("SELECT password, volume_gb, days, panel_id, sub_link, config_username, user_id FROM orders WHERE LOWER(config_username) = LOWER(?) ORDER BY id DESC LIMIT 1");
+        // SELECT * ضروری است تا plan_key / last_renew_gb / volume_cycle_gb برای نمایش حجم چرخه در دسترس باشند
+        $stmt = $db->prepare("SELECT * FROM orders WHERE LOWER(config_username) = LOWER(?) ORDER BY id DESC LIMIT 1");
         $stmt->execute([$username]);
-        $dbOrder = $stmt->fetch();
+        $dbOrder = $stmt->fetch(PDO::FETCH_ASSOC);
     } catch (Exception $e) {
-        // ستون panel_id ممکن است در نسخه‌های خیلی قدیمی نباشد
-        $stmt = $db->prepare("SELECT password, volume_gb, days FROM orders WHERE config_username = ? ORDER BY id DESC LIMIT 1");
-        $stmt->execute([$username]);
-        $dbOrder = $stmt->fetch();
-        if (is_array($dbOrder)) {
-            $dbOrder['panel_id'] = null;
-            $dbOrder['sub_link'] = null;
+        try {
+            $stmt = $db->prepare("SELECT password, volume_gb, days, panel_id, sub_link, config_username, user_id, plan_key FROM orders WHERE LOWER(config_username) = LOWER(?) ORDER BY id DESC LIMIT 1");
+            $stmt->execute([$username]);
+            $dbOrder = $stmt->fetch(PDO::FETCH_ASSOC);
+        } catch (Exception $e2) {
+            $stmt = $db->prepare("SELECT password, volume_gb, days FROM orders WHERE config_username = ? ORDER BY id DESC LIMIT 1");
+            $stmt->execute([$username]);
+            $dbOrder = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (is_array($dbOrder)) {
+                $dbOrder['panel_id'] = null;
+                $dbOrder['sub_link'] = null;
+            }
         }
     }
 
@@ -2847,9 +2853,15 @@ try {
 try {
     $ordFlag = $dbOrder;
     if (!$ordFlag) {
-        $stOf = $db->prepare('SELECT * FROM orders WHERE config_username = ? ORDER BY id DESC LIMIT 1');
-        $stOf->execute([$username]);
-        $ordFlag = $stOf->fetch(PDO::FETCH_ASSOC) ?: null;
+        try {
+            $stOf = $db->prepare('SELECT * FROM orders WHERE LOWER(config_username) = LOWER(?) ORDER BY id DESC LIMIT 1');
+            $stOf->execute([$username]);
+            $ordFlag = $stOf->fetch(PDO::FETCH_ASSOC) ?: null;
+        } catch (Throwable $eOf) {
+            $stOf = $db->prepare('SELECT * FROM orders WHERE config_username = ? ORDER BY id DESC LIMIT 1');
+            $stOf->execute([$username]);
+            $ordFlag = $stOf->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
     }
     if (is_array($ordFlag)) {
         $pkf = strtolower((string)($ordFlag['plan_key'] ?? ''));
@@ -2925,8 +2937,7 @@ try {
 
 
 // ——— حجم دوره نمایش (Source of Truth برای اپ) ———
-// Snapshot فقط با منشأ قابل‌تأیید (last_renew_gb یا سابقه پرداخت همین config_username) معتبر است.
-// total_gb / volume_gb پنل و سفارش = سقف انباشتی — مبنای درصد کاربر نیستند.
+// هدف: نمایش صحیح کل حجم/درصد بدون سقف تجمعی اشتباه و بدون خالی ماندن برای تک‌پلن‌ها
 $apiCycleKnown = false;
 $apiVolumeCycleGb = 0.0;
 $apiPlanVolumeGb = isset($apiPlanVolumeGb) ? (float)$apiPlanVolumeGb : 0.0;
@@ -2935,76 +2946,121 @@ $apiUsedCyclePct = 0;
 $apiCycleSource = 'unknown_no_verified_cycle_snapshot';
 
 try {
-    $cfgExact = '';
+    $cfgExact = isset($username) ? (string)$username : '';
+    $orderPlanKey = '';
+    $orderIdForBf = 0;
+    $orderVolGb = 0.0;
+    $orderUserId = 0;
     if (isset($ordFlag) && is_array($ordFlag)) {
-        $cfgExact = (string)($ordFlag['config_username'] ?? '');
+        if (!empty($ordFlag['config_username'])) {
+            $cfgExact = (string)$ordFlag['config_username'];
+        }
+        $orderPlanKey = trim((string)($ordFlag['plan_key'] ?? ''));
+        $orderIdForBf = (int)($ordFlag['id'] ?? 0);
+        $orderVolGb = (float)($ordFlag['volume_gb'] ?? 0);
+        $orderUserId = (int)($ordFlag['user_id'] ?? 0);
         if (isset($ordFlag['last_renew_gb']) && (float)$ordFlag['last_renew_gb'] > 0) {
             $apiPlanVolumeGb = (float)$ordFlag['last_renew_gb'];
         }
-    }
-    if ($cfgExact === '' && isset($username)) {
-        $cfgExact = (string)$username;
-    }
-
-    // بازیابی last_renew فقط از پرداخت‌های همین نام‌کاربری سرویس (نه user_id کلی)
-    if ($apiPlanVolumeGb <= 0 && isset($db) && $cfgExact !== '') {
-        try {
-            $stPk2 = $db->prepare("SELECT p.plan_key FROM payments p WHERE p.status='approved' AND p.action_type IN ('renew','new') AND p.target_username = ? ORDER BY p.id DESC LIMIT 1");
-            $stPk2->execute([$cfgExact]);
-            $pk2 = (string)($stPk2->fetchColumn() ?: '');
-            if ($pk2 !== '') {
-                $v2 = 0.0;
-                try {
-                    $stPl2 = $db->prepare('SELECT COALESCE(vol, volume_gb, 0) AS v FROM bot_plans WHERE plan_key = ? LIMIT 1');
-                    $stPl2->execute([$pk2]);
-                    $v2 = (float)($stPl2->fetchColumn() ?: 0);
-                } catch (Throwable $ePl) {
-                    try {
-                        $stPl2 = $db->prepare('SELECT volume_gb FROM bot_plans WHERE plan_key = ? LIMIT 1');
-                        $stPl2->execute([$pk2]);
-                        $v2 = (float)($stPl2->fetchColumn() ?: 0);
-                    } catch (Throwable $ePl2) {}
-                }
-                if ($v2 > 0) {
-                    $apiPlanVolumeGb = $v2;
-                }
-            }
-        } catch (Throwable $ePay) {}
-    }
-
-    $lrVerified = ($apiPlanVolumeGb > 0);
-
-    // پذیرش snapshot فقط اگر منشأ قابل تأیید باشد
-    if (isset($ordFlag) && is_array($ordFlag) && isset($ordFlag['volume_cycle_gb']) && (float)$ordFlag['volume_cycle_gb'] > 0) {
-        $snap = (float)$ordFlag['volume_cycle_gb'];
-        if (!$lrVerified) {
-            // بدون last_renew / سابقه پرداخت همین سرویس → snapshot قدیمی غیرقابل‌اثبات
-            $apiCycleSource = 'unknown_no_verified_cycle_snapshot';
-            $apiCycleKnown = false;
-            $apiVolumeCycleGb = 0.0;
-        } else {
-            $cum = isset($ordFlag['volume_gb']) ? (float)$ordFlag['volume_gb'] : 0.0;
-            $lr = $apiPlanVolumeGb;
-            // cycle معتبر باید >= last_renew باشد (مانده‌قبل + بسته)
-            $inconsistent = ($lr > 0 && $snap + 0.001 < $lr);
-            $polluted = ($lr > 0 && $cum > 0 && abs($snap - $cum) < 0.05 && $snap > ($lr * 1.5));
-            if ($inconsistent) {
-                $apiCycleSource = 'rejected_cycle_less_than_last_renew';
-                $apiCycleKnown = false;
-                $apiVolumeCycleGb = 0.0;
-            } elseif ($polluted) {
-                $apiCycleSource = 'rejected_polluted_snapshot_equals_cumulative';
-                $apiCycleKnown = false;
-                $apiVolumeCycleGb = 0.0;
-            } else {
-                $apiVolumeCycleGb = $snap;
-                $apiCycleKnown = true;
-                $apiCycleSource = 'order.volume_cycle_gb';
-            }
+        if (isset($ordFlag['volume_cycle_gb']) && (float)$ordFlag['volume_cycle_gb'] > 0) {
+            // فقط نگه می‌داریم؛ اعتبارسنجی پایین
         }
     }
 
     $remNow = isset($remainingGB) ? (float)$remainingGB : 0.0;
+    $panelTotal = isset($totalGB) ? (float)$totalGB : 0.0;
+
+    // ---- helper: حجم پلن از bot_plans ----
+    $lookupPlanVol = function ($pk) use ($db) {
+        $pk = trim((string)$pk);
+        if ($pk === '' || !isset($db)) return 0.0;
+        try {
+            $st = $db->prepare('SELECT * FROM bot_plans WHERE plan_key = ? LIMIT 1');
+            $st->execute([$pk]);
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$row) return 0.0;
+            foreach (['vol', 'volume_gb', 'volume', 'gb', 'data_limit_gb'] as $k) {
+                if (isset($row[$k]) && is_numeric($row[$k]) && (float)$row[$k] > 0) {
+                    return (float)$row[$k];
+                }
+            }
+        } catch (Throwable $e) {}
+        return 0.0;
+    };
+
+    // اندازه بستهٔ تأییدشده (هرگز از volume_gb تجمعی سفارش)
+    $pkg = $apiPlanVolumeGb > 0 ? $apiPlanVolumeGb : 0.0;
+    if ($pkg <= 0 && $orderPlanKey !== '') {
+        $pkg = $lookupPlanVol($orderPlanKey);
+    }
+    if ($pkg <= 0 && $cfgExact !== '' && isset($db)) {
+        try {
+            $stPk = $db->prepare("SELECT plan_key FROM payments WHERE status='approved' AND action_type IN ('renew','new') AND target_username = ? ORDER BY id DESC LIMIT 1");
+            $stPk->execute([$cfgExact]);
+            $pk2 = (string)($stPk->fetchColumn() ?: '');
+            if ($pk2 !== '') $pkg = $lookupPlanVol($pk2);
+        } catch (Throwable $e) {}
+    }
+    // پرداخت‌هایی که target خالی است ولی user_id همان صاحب سفارش است
+    if ($pkg <= 0 && $orderUserId > 0 && isset($db)) {
+        try {
+            $stPk = $db->prepare("SELECT plan_key FROM payments WHERE status='approved' AND action_type IN ('renew','new') AND user_id = ? ORDER BY id DESC LIMIT 1");
+            $stPk->execute([$orderUserId]);
+            $pk3 = (string)($stPk->fetchColumn() ?: '');
+            if ($pk3 !== '') $pkg = $lookupPlanVol($pk3);
+        } catch (Throwable $e) {}
+    }
+    if ($pkg > 0) {
+        $apiPlanVolumeGb = $pkg;
+    }
+
+    // 1) Snapshot ذخیره‌شده
+    if (isset($ordFlag) && is_array($ordFlag) && isset($ordFlag['volume_cycle_gb']) && (float)$ordFlag['volume_cycle_gb'] > 0) {
+        $snap = (float)$ordFlag['volume_cycle_gb'];
+        $cum = $orderVolGb;
+        $lr = $pkg;
+        $bad = false;
+        if ($lr > 0 && $snap + 0.001 < $lr) {
+            $apiCycleSource = 'rejected_cycle_less_than_package';
+            $bad = true;
+        } elseif ($lr > 0 && $cum > 0 && abs($snap - $cum) < 0.05 && $snap > ($lr * 1.5)) {
+            $apiCycleSource = 'rejected_polluted_snapshot';
+            $bad = true;
+        }
+        if (!$bad) {
+            $apiVolumeCycleGb = $snap;
+            $apiCycleKnown = true;
+            $apiCycleSource = 'order.volume_cycle_gb';
+        }
+    }
+
+    // 2) بازیابی امن
+    if (!$apiCycleKnown && $pkg > 0) {
+        $tol = max(0.12, $pkg * 0.04);
+        if ($panelTotal > 0 && abs($panelTotal - $pkg) <= $tol) {
+            $apiVolumeCycleGb = $pkg;
+            $apiCycleKnown = true;
+            $apiCycleSource = 'recovered_panel_matches_package';
+        } elseif ($remNow <= ($pkg + $tol)) {
+            $apiVolumeCycleGb = $pkg;
+            $apiCycleKnown = true;
+            $apiCycleSource = 'recovered_remaining_within_package';
+        } else {
+            $apiCycleSource = 'unknown_carryover_needs_snapshot';
+        }
+    }
+
+    // 3) آخرین حلقه ایمنی فقط وقتی بسته از پلن پیدا شد و سقف پنل با volume سفارش هم‌خوان است
+    //    (تک‌خرید/بدون انباشت واقعی) — اگر pkg پیدا نشود وارد نمی‌شویم تا باگ ۶۰ گیگ برنگردد
+    if (!$apiCycleKnown && $pkg > 0 && $orderVolGb > 0 && $panelTotal > 0) {
+        if (abs($orderVolGb - $panelTotal) <= max(0.15, $panelTotal * 0.03)
+            && abs($orderVolGb - $pkg) <= max(0.15, $pkg * 0.03)) {
+            $apiVolumeCycleGb = $pkg;
+            $apiCycleKnown = true;
+            $apiCycleSource = 'recovered_order_panel_package_aligned';
+        }
+    }
+
     if ($apiCycleKnown && $apiVolumeCycleGb > 0) {
         $apiDisplayTotalGb = $apiVolumeCycleGb;
         if ($remNow > $apiVolumeCycleGb) {
@@ -3012,6 +3068,13 @@ try {
         } else {
             $usedC = max(0.0, $apiVolumeCycleGb - max(0.0, $remNow));
             $apiUsedCyclePct = (int)round(min(100.0, max(0.0, ($usedC / $apiVolumeCycleGb) * 100.0)));
+        }
+        // ذخیره snapshot بازیابی‌شده برای درخواست‌های بعدی (فقط مسیرهای recovered)
+        if ($orderIdForBf > 0 && isset($db) && strpos($apiCycleSource, 'recovered_') === 0) {
+            try {
+                $db->prepare('UPDATE orders SET volume_cycle_gb = ?, last_renew_gb = COALESCE(NULLIF(last_renew_gb, 0), ?) WHERE id = ? AND (volume_cycle_gb IS NULL OR volume_cycle_gb = 0)')
+                    ->execute([round($apiVolumeCycleGb, 3), round($pkg, 3), $orderIdForBf]);
+            } catch (Throwable $eBf) {}
         }
     } else {
         $apiCycleKnown = false;
@@ -3027,21 +3090,16 @@ try {
     $apiVolumeCycleGb = 0.0;
     $apiDisplayTotalGb = 0.0;
     $apiUsedCyclePct = 0;
-    $apiCycleSource = 'error';
+    $apiCycleSource = 'error:' . substr($eCyc->getMessage(), 0, 80);
 }
 
-// اخطار حجم: فقط با چرخه معتبر؛ وگرنه آستانه مطلق مانده
 $apiShouldWarnVol = false;
 try {
     $remW = isset($remainingGB) ? (float)$remainingGB : -1.0;
     if ($remW >= 0) {
         if (!empty($apiCycleKnown) && $apiVolumeCycleGb > 0) {
             $cycW = (float)$apiVolumeCycleGb;
-            if ($cycW <= 15.0) {
-                $apiShouldWarnVol = ($remW / $cycW) <= 0.20;
-            } else {
-                $apiShouldWarnVol = ($remW <= 5.0);
-            }
+            $apiShouldWarnVol = ($cycW <= 15.0) ? (($remW / $cycW) <= 0.20) : ($remW <= 5.0);
         } else {
             $apiShouldWarnVol = ($remW > 0 && $remW <= 5.0);
         }

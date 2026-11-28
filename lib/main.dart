@@ -24,8 +24,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.5.1';
-const int appVersionCode = 290;
+const String appVersion = 'v2.5.2';
+const int appVersionCode = 291;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -8310,6 +8310,36 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                         onTap: () {
                           Navigator.pop(ctx);
                           _showProfilesSheet();
+                        },
+                      ),
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                        leading: Icon(
+                          (_hasActiveSubscription() && userData?['is_test_service'] != true)
+                              ? Icons.autorenew_rounded
+                              : Icons.shopping_bag_rounded,
+                          color: const Color(0xFF00E5FF),
+                        ),
+                        title: Text(
+                          (_hasActiveSubscription() && userData?['is_test_service'] != true)
+                              ? 'تمدید اشتراک'
+                              : 'خرید اشتراک',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
+                        ),
+                        subtitle: Text(
+                          (_hasActiveSubscription() && userData?['is_test_service'] != true)
+                              ? 'هر زمان خواستی همین سرویس را تمدید کن'
+                              : 'انتخاب بسته و فعال‌سازی فوری',
+                          style: const TextStyle(color: Colors.white54, fontSize: 11),
+                        ),
+                        trailing: const Icon(Icons.chevron_left, color: Colors.white38),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          if (_hasActiveSubscription() && userData?['is_test_service'] != true) {
+                            _openRenewPlans();
+                          } else {
+                            _openPurchasePlans();
+                          }
                         },
                       ),
                       ListTile(

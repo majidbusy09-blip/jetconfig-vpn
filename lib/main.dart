@@ -28,6 +28,7 @@ const String appVersion = 'v2.5.2';
 const int appVersionCode = 291;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
+const bool isValidationBuild = bool.fromEnvironment('JETVPN_VALIDATION_BUILD', defaultValue: false);
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
 const String tunnelBypassMetaUrl = 'https://majid6064.ir/tunnel_bypass.json';
 const int tunnelBypassRefreshHours = 72; // هر ۷۲ ساعت یک‌بار از سرور
@@ -8004,6 +8005,71 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
 
+  Map<String, dynamic> _buildSubscriptionDiagnostic() {
+    final data = userData ?? <String, dynamic>{};
+    const keys = <String>[
+      'total_gb',
+      'remaining_gb',
+      'plan_volume_gb',
+      'last_renew_gb',
+      'display_total_gb',
+      'volume_cycle_gb',
+      'cycle_known',
+      'cycle_source',
+      'used_cycle_percent',
+    ];
+    final snapshot = <String, dynamic>{
+      'diagnostic_version': 1,
+      'app_version': appVersion,
+      'captured_at_utc': DateTime.now().toUtc().toIso8601String(),
+      'subscription_data_loaded': userData != null,
+      'api_fields_present': keys.where(data.containsKey).toList(),
+    };
+    for (final key in keys) {
+      if (data.containsKey(key)) snapshot[key] = data[key];
+    }
+    return snapshot;
+  }
+
+  Future<void> _showSubscriptionDiagnostic() async {
+    if (!isValidationBuild || !mounted) return;
+    final diagnostic = const JsonEncoder.withIndent('  ').convert(_buildSubscriptionDiagnostic());
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: ui.sheet,
+          title: const Text('گزارش تشخیصی اشتراک', style: TextStyle(color: Colors.white, fontSize: 16)),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: SelectableText(
+                diagnostic,
+                textDirection: TextDirection.ltr,
+                style: const TextStyle(color: Color(0xFFB2FFDA), fontSize: 11, fontFamily: 'monospace'),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: diagnostic));
+                if (ctx.mounted) Navigator.pop(ctx);
+                _showToast('گزارش تشخیصی کپی شد');
+              },
+              child: const Text('کپی گزارش', style: TextStyle(color: Colors.cyanAccent)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('بستن', style: TextStyle(color: Colors.white70)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _openConnLog() {
     showModalBottomSheet(
       context: context,
@@ -8034,6 +8100,11 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
                         ),
                       ),
+                      if (isValidationBuild)
+                        TextButton(
+                          onPressed: _showSubscriptionDiagnostic,
+                          child: const Text('گزارش اشتراک', style: TextStyle(color: Colors.lightGreenAccent)),
+                        ),
                       TextButton(
                         onPressed: () async {
                           final lines = _connLogs.take(50).toList();

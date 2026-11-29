@@ -2902,12 +2902,7 @@ try {
                         $v = (float)($plRow['vol'] ?? $plRow['volume_gb'] ?? 0);
                         if ($v > 0) {
                             $apiPlanVolumeGb = $v;
-                            try {
-                                $db->exec('ALTER TABLE orders ADD COLUMN last_renew_gb DOUBLE NULL DEFAULT NULL');
-                            } catch (Throwable $e4) {}
-                            try {
-                                $db->prepare('UPDATE orders SET last_renew_gb = ? WHERE id = ?')->execute([$v, (int)$ordFlag['id']]);
-                            } catch (Throwable $e5) {}
+                            // خواندن وضعیت نباید last_renew را در DB بنویسد
                         }
                     }
                 }
@@ -2937,7 +2932,10 @@ try {
 
 
 // ——— حجم دوره نمایش (Source of Truth برای اپ) ———
-// هدف: نمایش صحیح کل حجم/درصد بدون سقف تجمعی اشتباه و بدون خالی ماندن برای تک‌پلن‌ها
+// قوانین سخت:
+// 1) volume_cycle_gb / last_renew_gb هرگز نباید از سقف واقعی پنل بزرگ‌تر باشند
+// 2) اگر last_renew_gb ≈ days سفارش و با volume_gb فرق دارد → آلودگی «روز به‌جای گیگ»
+// 3) endpoint وضعیت نباید روی خواندن، دیتابیس را آلوده کند (بدون UPDATE جانبی)
 $apiCycleKnown = false;
 $apiVolumeCycleGb = 0.0;
 $apiPlanVolumeGb = isset($apiPlanVolumeGb) ? (float)$apiPlanVolumeGb : 0.0;
@@ -2951,6 +2949,9 @@ try {
     $orderIdForBf = 0;
     $orderVolGb = 0.0;
     $orderUserId = 0;
+    $orderDays = 0;
+    $rawLastRenew = 0.0;
+    $rawCycle = 0.0;
     if (isset($ordFlag) && is_array($ordFlag)) {
         if (!empty($ordFlag['config_username'])) {
             $cfgExact = (string)$ordFlag['config_username'];
@@ -2959,18 +2960,14 @@ try {
         $orderIdForBf = (int)($ordFlag['id'] ?? 0);
         $orderVolGb = (float)($ordFlag['volume_gb'] ?? 0);
         $orderUserId = (int)($ordFlag['user_id'] ?? 0);
-        if (isset($ordFlag['last_renew_gb']) && (float)$ordFlag['last_renew_gb'] > 0) {
-            $apiPlanVolumeGb = (float)$ordFlag['last_renew_gb'];
-        }
-        if (isset($ordFlag['volume_cycle_gb']) && (float)$ordFlag['volume_cycle_gb'] > 0) {
-            // فقط نگه می‌داریم؛ اعتبارسنجی پایین
-        }
+        $orderDays = (int)($ordFlag['days'] ?? 0);
+        $rawLastRenew = isset($ordFlag['last_renew_gb']) ? (float)$ordFlag['last_renew_gb'] : 0.0;
+        $rawCycle = isset($ordFlag['volume_cycle_gb']) ? (float)$ordFlag['volume_cycle_gb'] : 0.0;
     }
 
     $remNow = isset($remainingGB) ? (float)$remainingGB : 0.0;
     $panelTotal = isset($totalGB) ? (float)$totalGB : 0.0;
 
-    // ---- helper: حجم پلن از bot_plans ----
     $lookupPlanVol = function ($pk) use ($db) {
         $pk = trim((string)$pk);
         if ($pk === '' || !isset($db)) return 0.0;
@@ -2988,8 +2985,27 @@ try {
         return 0.0;
     };
 
-    // اندازه بستهٔ تأییدشده (هرگز از volume_gb تجمعی سفارش)
-    $pkg = $apiPlanVolumeGb > 0 ? $apiPlanVolumeGb : 0.0;
+    // تشخیص آلودگی: last_renew یا cycle برابر days سفارش است ولی با حجم سفارش یکی نیست
+    $isDaysPollution = function ($val) use ($orderDays, $orderVolGb) {
+        $val = (float)$val;
+        if ($val <= 0 || $orderDays <= 0) return false;
+        if (abs($val - (float)$orderDays) > 0.01) return false;
+        if ($orderVolGb > 0 && abs($val - $orderVolGb) > 0.5) return true;
+        return false;
+    };
+
+    // سقف پنل: snapshot نمی‌تواند از data_limit پنل بزرگ‌تر باشد
+    $exceedsPanel = function ($val) use ($panelTotal) {
+        $val = (float)$val;
+        if ($val <= 0 || $panelTotal <= 0) return false;
+        return $val > ($panelTotal + max(0.15, $panelTotal * 0.03));
+    };
+
+    // اندازه بسته واقعی از پلن
+    $pkg = 0.0;
+    if ($rawLastRenew > 0 && !$isDaysPollution($rawLastRenew) && !$exceedsPanel($rawLastRenew)) {
+        $pkg = $rawLastRenew;
+    }
     if ($pkg <= 0 && $orderPlanKey !== '') {
         $pkg = $lookupPlanVol($orderPlanKey);
     }
@@ -3001,7 +3017,6 @@ try {
             if ($pk2 !== '') $pkg = $lookupPlanVol($pk2);
         } catch (Throwable $e) {}
     }
-    // پرداخت‌هایی که target خالی است ولی user_id همان صاحب سفارش است
     if ($pkg <= 0 && $orderUserId > 0 && isset($db)) {
         try {
             $stPk = $db->prepare("SELECT plan_key FROM payments WHERE status='approved' AND action_type IN ('renew','new') AND user_id = ? ORDER BY id DESC LIMIT 1");
@@ -3010,54 +3025,59 @@ try {
             if ($pk3 !== '') $pkg = $lookupPlanVol($pk3);
         } catch (Throwable $e) {}
     }
+    // خرید اولیه بدون تمدید: volume_gb سفارش = بسته (وقتی با پنل هم‌خوان است)
+    if ($pkg <= 0 && $orderVolGb > 0 && $panelTotal > 0
+        && abs($orderVolGb - $panelTotal) <= max(0.15, $panelTotal * 0.03)) {
+        $pkg = $orderVolGb;
+    }
     if ($pkg > 0) {
         $apiPlanVolumeGb = $pkg;
     }
 
-    // 1) Snapshot ذخیره‌شده
-    if (isset($ordFlag) && is_array($ordFlag) && isset($ordFlag['volume_cycle_gb']) && (float)$ordFlag['volume_cycle_gb'] > 0) {
-        $snap = (float)$ordFlag['volume_cycle_gb'];
-        $cum = $orderVolGb;
-        $lr = $pkg;
-        $bad = false;
-        if ($lr > 0 && $snap + 0.001 < $lr) {
-            $apiCycleSource = 'rejected_cycle_less_than_package';
-            $bad = true;
-        } elseif ($lr > 0 && $cum > 0 && abs($snap - $cum) < 0.05 && $snap > ($lr * 1.5)) {
-            $apiCycleSource = 'rejected_polluted_snapshot';
-            $bad = true;
+    // ---- 1) Snapshot ذخیره‌شده با اعتبارسنجی سخت ----
+    if ($rawCycle > 0) {
+        $snap = $rawCycle;
+        $rejectReason = '';
+        if ($isDaysPollution($snap)) {
+            $rejectReason = 'rejected_cycle_equals_days_not_volume';
+        } elseif ($exceedsPanel($snap)) {
+            $rejectReason = 'rejected_cycle_exceeds_panel_total';
+        } elseif ($pkg > 0 && $snap + 0.001 < $pkg) {
+            $rejectReason = 'rejected_cycle_less_than_package';
+        } elseif ($pkg > 0 && $orderVolGb > 0 && abs($snap - $orderVolGb) < 0.05 && $snap > ($pkg * 1.5)) {
+            $rejectReason = 'rejected_polluted_cumulative_as_cycle';
         }
-        if (!$bad) {
+        if ($rejectReason === '') {
             $apiVolumeCycleGb = $snap;
             $apiCycleKnown = true;
             $apiCycleSource = 'order.volume_cycle_gb';
+        } else {
+            $apiCycleSource = $rejectReason;
         }
     }
 
-    // 2) بازیابی امن
+    // ---- 2) بازیابی امن از بسته پلن ----
     if (!$apiCycleKnown && $pkg > 0) {
         $tol = max(0.12, $pkg * 0.04);
         if ($panelTotal > 0 && abs($panelTotal - $pkg) <= $tol) {
             $apiVolumeCycleGb = $pkg;
             $apiCycleKnown = true;
             $apiCycleSource = 'recovered_panel_matches_package';
-        } elseif ($remNow <= ($pkg + $tol)) {
+        } elseif ($remNow <= ($pkg + $tol) && $panelTotal > 0 && $panelTotal <= ($pkg + $tol)) {
+            // فقط وقتی سقف پنل هم در حد همان بسته است (خرید اولیه / بدون انباشت)
+            $apiVolumeCycleGb = $pkg;
+            $apiCycleKnown = true;
+            $apiCycleSource = 'recovered_remaining_within_package';
+        } elseif ($remNow <= ($pkg + $tol) && $panelTotal <= 0) {
             $apiVolumeCycleGb = $pkg;
             $apiCycleKnown = true;
             $apiCycleSource = 'recovered_remaining_within_package';
         } else {
-            $apiCycleSource = 'unknown_carryover_needs_snapshot';
-        }
-    }
-
-    // 3) آخرین حلقه ایمنی فقط وقتی بسته از پلن پیدا شد و سقف پنل با volume سفارش هم‌خوان است
-    //    (تک‌خرید/بدون انباشت واقعی) — اگر pkg پیدا نشود وارد نمی‌شویم تا باگ ۶۰ گیگ برنگردد
-    if (!$apiCycleKnown && $pkg > 0 && $orderVolGb > 0 && $panelTotal > 0) {
-        if (abs($orderVolGb - $panelTotal) <= max(0.15, $panelTotal * 0.03)
-            && abs($orderVolGb - $pkg) <= max(0.15, $pkg * 0.03)) {
-            $apiVolumeCycleGb = $pkg;
-            $apiCycleKnown = true;
-            $apiCycleSource = 'recovered_order_panel_package_aligned';
+            if ($apiCycleSource === 'unknown_no_verified_cycle_snapshot' || strpos($apiCycleSource, 'rejected_') === 0) {
+                $apiCycleSource = ($apiCycleSource && strpos($apiCycleSource, 'rejected_') === 0)
+                    ? $apiCycleSource
+                    : 'unknown_carryover_needs_snapshot';
+            }
         }
     }
 
@@ -3069,20 +3089,25 @@ try {
             $usedC = max(0.0, $apiVolumeCycleGb - max(0.0, $remNow));
             $apiUsedCyclePct = (int)round(min(100.0, max(0.0, ($usedC / $apiVolumeCycleGb) * 100.0)));
         }
-        // ذخیره snapshot بازیابی‌شده برای درخواست‌های بعدی (فقط مسیرهای recovered)
-        if ($orderIdForBf > 0 && isset($db) && strpos($apiCycleSource, 'recovered_') === 0) {
-            try {
-                $db->prepare('UPDATE orders SET volume_cycle_gb = ?, last_renew_gb = COALESCE(NULLIF(last_renew_gb, 0), ?) WHERE id = ? AND (volume_cycle_gb IS NULL OR volume_cycle_gb = 0)')
-                    ->execute([round($apiVolumeCycleGb, 3), round($pkg, 3), $orderIdForBf]);
-            } catch (Throwable $eBf) {}
-        }
+        // عمداً هیچ UPDATE روی خواندن وضعیت انجام نمی‌شود
     } else {
         $apiCycleKnown = false;
         $apiVolumeCycleGb = 0.0;
         $apiDisplayTotalGb = 0.0;
         $apiUsedCyclePct = 0;
-        if ($apiCycleSource === 'none' || $apiCycleSource === '') {
+        if ($apiCycleSource === '' || $apiCycleSource === 'none') {
             $apiCycleSource = 'unknown_no_verified_cycle_snapshot';
+        }
+    }
+
+    // پاک‌سازی last_renew آلوده فقط برای خروجی API (نه نوشتن اجباری مگر آلودگی قطعی days)
+    if ($isDaysPollution($rawLastRenew) || $exceedsPanel($rawLastRenew)) {
+        if ($pkg > 0) {
+            $apiPlanVolumeGb = $pkg;
+        } elseif ($orderVolGb > 0 && $panelTotal > 0 && abs($orderVolGb - $panelTotal) <= max(0.15, $panelTotal * 0.03)) {
+            $apiPlanVolumeGb = $orderVolGb;
+        } else {
+            $apiPlanVolumeGb = 0.0;
         }
     }
 } catch (Throwable $eCyc) {

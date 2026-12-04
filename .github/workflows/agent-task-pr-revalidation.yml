@@ -12,6 +12,8 @@ permissions:
 jobs:
   revalidate-linked-agent-prs:
     if: contains(github.event.issue.labels.*.name, 'agent-task') || (github.event.action == 'unlabeled' && github.event.label.name == 'agent-task')
+    env:
+      JET_AI_CENTRAL_PROJECT_ROOT: ${{ github.workspace }}/.jet-ai/central
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

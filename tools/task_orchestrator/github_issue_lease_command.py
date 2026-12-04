@@ -104,6 +104,7 @@ def build_issue_lease_request(event: Any) -> dict[str, Any]:
     issue_url = issue.get("html_url")
     if not isinstance(issue_url, str) or not issue_url.startswith("https://github.com/"):
         raise IssueLeaseCommandError("Issue URL is invalid.")
+    command = parse_lease_comment(comment.get("body"))
     project_binding = None
     try:
         task = validate_issue_body(issue.get("body"), repository_metadata=repository, allow_legacy_jet_vpn=True)
@@ -111,21 +112,23 @@ def build_issue_lease_request(event: Any) -> dict[str, Any]:
             try:
                 schema, manifests = load_project_configuration(Path(__file__).resolve().parents[2])
                 # A lease is coordination metadata, not implementation authorization.
-                # Before activation, permit only low-risk investigation tasks to claim
-                # a lease. PR validation still requires an active project, so this
-                # cannot authorize source changes or code execution.
+                # A registered project may release an existing lease, or claim/renew
+                # only a low-risk investigation lease. The PR guard independently
+                # requires an active project before any implementation PR is accepted.
+                preactivation_release = command["operation"] == "release"
                 preactivation_investigation = (
-                    task.get("capability") == "investigation" and task.get("risk") == "low"
+                    command["operation"] in {"claim", "renew"}
+                    and task.get("capability") == "investigation"
+                    and task.get("risk") == "low"
                 )
                 project_binding = validate_task_project_binding(
                     task, repository, schema=schema, project_manifests=manifests,
-                    require_active=not preactivation_investigation,
+                    require_active=not (preactivation_release or preactivation_investigation),
                 )
             except IntakeError as exc:
                 raise IssueLeaseCommandError("Task project binding failed trusted validation.") from exc
     except GitHubTaskError as exc:
         raise IssueLeaseCommandError("Issue task payload is invalid.") from exc
-    command = parse_lease_comment(comment.get("body"))
     assigned = task["assigned_agent"]
     if assigned != "any" and assigned != command["owner"]:
         raise IssueLeaseCommandError("The task is assigned to a different agent.")

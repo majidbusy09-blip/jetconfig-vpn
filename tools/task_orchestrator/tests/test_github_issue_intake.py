@@ -3,8 +3,9 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from tools.task_orchestrator.github_issue_intake import IntakeError, build_intake, load_project_configuration
+from tools.task_orchestrator.github_issue_intake import (\n    IntakeError, build_intake, load_project_configuration, load_pinned_project_configuration,\n)
 from tools.task_orchestrator.project_registry import manifest_digest
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -149,6 +150,31 @@ class GitHubIssueIntakeTests(unittest.TestCase):
             (root / "docs/projects/bad-project/manifest.json").write_text(json.dumps(bad), encoding="utf-8")
             with self.assertRaises(IntakeError):
                 load_project_configuration(root)
+
+    def test_loads_canonical_project_binding_from_pinned_central_registry_layout(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "schemas").mkdir()
+            (root / "projects/jet-vpn").mkdir(parents=True)
+            (root / "schemas/project-manifest.schema.json").write_text(
+                json.dumps(SCHEMA), encoding="utf-8"
+            )
+            manifest = copy.deepcopy(JET_MANIFEST)
+            manifest["project_id"] = "jet-vpn"
+            manifest["lifecycle"] = "registered"
+            (root / "projects/jet-vpn/manifest.json").write_text(
+                json.dumps(manifest), encoding="utf-8"
+            )
+            with patch.dict("os.environ", {"JET_AI_CENTRAL_PROJECT_ROOT": str(root)}):
+                schema, manifests = load_pinned_project_configuration()
+            self.assertEqual(len(manifests), 1)
+            self.assertEqual(manifests[0]["project_id"], "jet-vpn")
+            self.assertEqual(schema["$id"], "urn:jet-ai:schema:project-manifest:v1")
+
+    def test_pinned_central_registry_path_is_required(self):
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaisesRegex(IntakeError, "Pinned central project registry"):
+                load_pinned_project_configuration()
 
     def test_rejects_invalid_task_payload(self):
         bad = event(body="plain text")

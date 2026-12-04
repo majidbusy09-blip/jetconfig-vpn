@@ -208,6 +208,42 @@ class AgentContractTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ContractValidationError):
                 validate_envelope(bad)
 
+    def test_central_intake_workflow_exception_is_bound_to_exact_task_id_and_paths(self):
+        paths = [
+            ".github/workflows/agent-task-intake.yml",
+            ".github/workflows/agent-task-intake-reusable.yml",
+        ]
+        for path in paths:
+            env = envelope()
+            env["task_id"] = "central-control-plane-task-intake-v1"
+            env["scope"]["allowed_paths"] = [path]
+            self.assertIs(validate_envelope(env), env)
+
+            result = result_for(env)
+            result["changed_paths"] = [path]
+            result["tests_added_or_changed"] = [{"path": path, "purpose": "Validate the exact workflow change."}]
+            self.assertEqual(validate_result(result, env)["changed_paths"], [path])
+
+        for task_id in ("other-task", "central-intake-workflow-policy-v1",
+                        "project-memory-artifact-workflow-v1"):
+            for path in paths:
+                bad = envelope()
+                bad["task_id"] = task_id
+                bad["scope"]["allowed_paths"] = [path]
+                with self.subTest(task_id=task_id, path=path), self.assertRaises(ContractValidationError):
+                    validate_envelope(bad)
+
+        for path in (
+            ".github/workflows/build.yml",
+            ".github/workflows/agent-lease-commands.yml",
+            ".github/workflows/other.yml",
+        ):
+            bad = envelope()
+            bad["task_id"] = "central-control-plane-task-intake-v1"
+            bad["scope"]["allowed_paths"] = [path]
+            with self.subTest(path=path), self.assertRaises(ContractValidationError):
+                validate_envelope(bad)
+
     def test_reject_protected_paths_and_excluded_scope(self):
         for path in (".github/workflows/build.yml", ".env", "android/app/key.properties",
                      "lib/generated/output.dart", "secrets/token.txt"):

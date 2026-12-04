@@ -139,6 +139,40 @@ class GitHubTaskProtocolTests(unittest.TestCase):
                     bad, repository_metadata=JET_REPOSITORY, allow_legacy_jet_vpn=True
                 )
 
+    def test_central_intake_workflow_exception_is_bound_to_exact_task_id_and_paths(self):
+        paths = [
+            ".github/workflows/agent-task-intake.yml",
+            ".github/workflows/agent-task-intake-reusable.yml",
+        ]
+        for path in paths:
+            allowed = dict(V1_PAYLOAD)
+            allowed["task_id"] = "central-control-plane-task-intake-v1"
+            allowed["allow"] = [path]
+            result = validate_task_payload(
+                allowed, repository_metadata=JET_REPOSITORY, allow_legacy_jet_vpn=True
+            )
+            self.assertEqual(result["allow"], [path])
+
+        for task_id in ("another-task", "central-intake-workflow-policy-v1",
+                        "agent-input-upload-exact-path-v1"):
+            for path in paths:
+                bad = dict(V1_PAYLOAD, task_id=task_id, allow=[path])
+                with self.subTest(task_id=task_id, path=path), self.assertRaises(GitHubTaskError):
+                    validate_task_payload(
+                        bad, repository_metadata=JET_REPOSITORY, allow_legacy_jet_vpn=True
+                    )
+
+        for path in (
+            ".github/workflows/build.yml",
+            ".github/workflows/agent-lease-commands.yml",
+            ".github/workflows/other.yml",
+        ):
+            bad = dict(V1_PAYLOAD, task_id="central-control-plane-task-intake-v1", allow=[path])
+            with self.subTest(path=path), self.assertRaises(GitHubTaskError):
+                validate_task_payload(
+                    bad, repository_metadata=JET_REPOSITORY, allow_legacy_jet_vpn=True
+                )
+
     def test_rejects_unknown_agent_capability_and_profile(self):
         for key, value in (
             ("assigned_agent", "unknown-agent"), ("capability", "deploy"),

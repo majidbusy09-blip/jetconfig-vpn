@@ -171,7 +171,7 @@ class IssueLeaseCommandTests(unittest.TestCase):
             return event
 
         with patch(
-            "tools.task_orchestrator.github_issue_lease_command.load_project_configuration",
+            "tools.task_orchestrator.github_issue_lease_command.load_pinned_project_configuration",
             return_value=(schema, [manifest]),
         ):
             request = build_issue_lease_request(make_event("investigation", "low"))
@@ -213,7 +213,7 @@ class IssueLeaseCommandTests(unittest.TestCase):
             }) + "\n" + ticks
         )
         with patch(
-            "tools.task_orchestrator.github_issue_lease_command.load_project_configuration",
+            "tools.task_orchestrator.github_issue_lease_command.load_pinned_project_configuration",
             return_value=(schema, [manifest]),
         ):
             request = build_issue_lease_request(event)

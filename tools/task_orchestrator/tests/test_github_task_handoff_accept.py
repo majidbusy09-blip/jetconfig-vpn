@@ -148,6 +148,7 @@ def v2_handoff(operation="claim", claim_id=CLAIM, previous_claim_id=CLAIM, base_
             "lock_branch": lock_branch(TASK_ID, binding),
             "lock_commit": lock_commit, "verified": True,
             "project_binding": binding,
+            "record": lease_record,
         },
     }
     with patch(

@@ -94,5 +94,103 @@ class TaskIssueRevalidatorTests(unittest.TestCase):
         api.assert_not_called()
 
 
+    def test_registered_v2_issue_can_be_revalidated_without_authorizing_a_pr(self):
+        import copy
+        import json
+        from pathlib import Path
+        from tools.task_orchestrator.project_registry import manifest_digest
+
+        root = Path(__file__).resolve().parents[3]
+        schema = json.loads((root / "docs/PROJECT_MANIFEST_SCHEMA.json").read_text(encoding="utf-8"))
+        manifest = copy.deepcopy(schema["examples"][0])
+        manifest["lifecycle"] = "registered"
+        repository = manifest["repository"]
+        binding = {
+            "project_id": manifest["project_id"],
+            "repository_id": repository["repository_id"],
+            "repository_full_name": repository["full_name"],
+            "default_branch": repository["default_branch"],
+            "manifest_schema_version": manifest["schema_version"],
+            "manifest_sha256": manifest_digest(manifest),
+        }
+        task = {
+            "schema_version": 2, "task_id": "sample-task",
+            "goal": "Read-only investigation of project task intake.",
+            "capability": "investigation", "risk": "low", "assigned_agent": "chatgpt",
+            "allow": ["docs/**"], "exclude": [],
+            "scope_reason": "No implementation changes or execution.",
+            "verification_profiles": ["python-tooling-tests"], "project_binding": binding,
+        }
+        fence = chr(96) * 3
+        event = issue_event()
+        event["issue"]["body"] = (
+            "<!-- jet-agent-task:v2 -->\\n" + fence + "json\\n" +
+            json.dumps(task) + "\\n" + fence
+        )
+        with patch(
+            "tools.task_orchestrator.github_task_issue_revalidator.load_project_configuration",
+            return_value=(schema, [manifest]),
+        ), patch(
+            "tools.task_orchestrator.github_task_issue_revalidator.api_get",
+            side_effect=[REPOSITORY_METADATA, []],
+        ):
+            result = revalidate_issue_event(event, token="read-token", repository=REPOSITORY)
+        self.assertEqual(result["status"], "revalidated")
+        self.assertEqual(result["checked_prs"], 0)
+
+    def test_registered_v2_issue_cannot_revalidate_a_linked_pr_as_authorized(self):
+        import copy
+        import hashlib
+        import json
+        from pathlib import Path
+        from tools.task_orchestrator.project_registry import manifest_digest
+        from tools.task_orchestrator.github_task_pr_guard import GuardError
+
+        root = Path(__file__).resolve().parents[3]
+        schema = json.loads((root / "docs/PROJECT_MANIFEST_SCHEMA.json").read_text(encoding="utf-8"))
+        manifest = copy.deepcopy(schema["examples"][0])
+        manifest["lifecycle"] = "registered"
+        repository = manifest["repository"]
+        binding = {
+            "project_id": manifest["project_id"],
+            "repository_id": repository["repository_id"],
+            "repository_full_name": repository["full_name"],
+            "default_branch": repository["default_branch"],
+            "manifest_schema_version": manifest["schema_version"],
+            "manifest_sha256": manifest_digest(manifest),
+        }
+        task = {
+            "schema_version": 2, "task_id": "sample-task",
+            "goal": "Read-only investigation of project task intake.",
+            "capability": "investigation", "risk": "low", "assigned_agent": "chatgpt",
+            "allow": ["docs/**"], "exclude": [],
+            "scope_reason": "No implementation changes or execution.",
+            "verification_profiles": ["python-tooling-tests"], "project_binding": binding,
+        }
+        fence = chr(96) * 3
+        body = "<!-- jet-agent-task:v2 -->\\n" + fence + "json\\n" + json.dumps(task) + "\\n" + fence
+        event = issue_event()
+        event["issue"]["body"] = body
+        pr_envelope = {
+            "schema_version": 2, "task_issue": 42, "owner": "chatgpt",
+            "claim_id": "a" * 16, "issue_body_sha256": hashlib.sha256(body.encode()).hexdigest(),
+            "project_binding": binding, "base_sha": "b" * 40,
+        }
+        pr_body = "<!-- jet-agent-pr:v2 -->\\n" + fence + "json\\n" + json.dumps(pr_envelope) + "\\n" + fence
+        pr = {"number": 7, "state": "open", "body": pr_body}
+        with patch(
+            "tools.task_orchestrator.github_task_issue_revalidator.load_project_configuration",
+            return_value=(schema, [manifest]),
+        ), patch(
+            "tools.task_orchestrator.github_task_issue_revalidator.api_get",
+            side_effect=[REPOSITORY_METADATA, [pr]],
+        ), patch(
+            "tools.task_orchestrator.github_task_issue_revalidator.validate_agent_pr",
+            side_effect=GuardError("Linked project is not active."),
+        ):
+            with self.assertRaisesRegex(RevalidationError, "no longer valid"):
+                revalidate_issue_event(event, token="read-token", repository=REPOSITORY)
+
+
 if __name__ == "__main__":
     unittest.main()

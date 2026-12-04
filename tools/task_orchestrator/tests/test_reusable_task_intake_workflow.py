@@ -39,6 +39,7 @@ class ReusableTaskIntakeWorkflowTests(unittest.TestCase):
                 self.assertIn("repository: majidbusy09-blip/project-control-plane", workflow)
                 self.assertIn("ref: 182dba57b9d65c92decd81d86c458edd68a672d9", workflow)
                 self.assertIn("path: .jet-ai/central", workflow)
+                self.assertIn("token: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}", workflow)
                 self.assertIn("persist-credentials: false", workflow)
                 self.assertIn(
                     "JET_AI_CENTRAL_PROJECT_ROOT: ${{ github.workspace }}/.jet-ai/central",

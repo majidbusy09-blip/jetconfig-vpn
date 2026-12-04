@@ -124,8 +124,8 @@ class TaskIssueRevalidatorTests(unittest.TestCase):
         fence = chr(96) * 3
         event = issue_event()
         event["issue"]["body"] = (
-            "<!-- jet-agent-task:v2 -->\\n" + fence + "json\\n" +
-            json.dumps(task) + "\\n" + fence
+            "<!-- jet-agent-task:v2 -->\n" + fence + "json\n" +
+            json.dumps(task) + "\n" + fence
         )
         with patch(
             "tools.task_orchestrator.github_task_issue_revalidator.load_project_configuration",
@@ -168,7 +168,7 @@ class TaskIssueRevalidatorTests(unittest.TestCase):
             "verification_profiles": ["python-tooling-tests"], "project_binding": binding,
         }
         fence = chr(96) * 3
-        body = "<!-- jet-agent-task:v2 -->\\n" + fence + "json\\n" + json.dumps(task) + "\\n" + fence
+        body = "<!-- jet-agent-task:v2 -->\n" + fence + "json\n" + json.dumps(task) + "\n" + fence
         event = issue_event()
         event["issue"]["body"] = body
         pr_envelope = {
@@ -176,7 +176,7 @@ class TaskIssueRevalidatorTests(unittest.TestCase):
             "claim_id": "a" * 16, "issue_body_sha256": hashlib.sha256(body.encode()).hexdigest(),
             "project_binding": binding, "base_sha": "b" * 40,
         }
-        pr_body = "<!-- jet-agent-pr:v2 -->\\n" + fence + "json\\n" + json.dumps(pr_envelope) + "\\n" + fence
+        pr_body = "<!-- jet-agent-pr:v2 -->\n" + fence + "json\n" + json.dumps(pr_envelope) + "\n" + fence
         pr = {"number": 7, "state": "open", "body": pr_body}
         with patch(
             "tools.task_orchestrator.github_task_issue_revalidator.load_project_configuration",

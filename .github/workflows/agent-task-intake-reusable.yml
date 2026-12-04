@@ -76,6 +76,8 @@ jobs:
           CENTRAL_REF: 016e6b7aa00f381c0b155c3e73d86fb07d25ace2
         run: |
           set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin main:refs/remotes/origin/main
           if git ls-remote --exit-code --heads origin task-inbox >/dev/null 2>&1; then
             git fetch origin task-inbox:refs/remotes/origin/task-inbox
@@ -97,8 +99,6 @@ jobs:
           python -m jet_ai_control_plane.github_task_inbox \
             --artifact "$TASK_FILE" \
             --repository-metadata "$REPOSITORY_FILE"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add .agent/inbox
           if git diff --cached --quiet; then
             echo "The identical task is already in the central inbox."

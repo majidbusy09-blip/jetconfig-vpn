@@ -160,7 +160,7 @@ class TaskHandoffTests(unittest.TestCase):
 
     def test_builds_v2_handoff_with_manifest_bound_project_identity(self):
         with patch(
-            "tools.task_orchestrator.github_issue_lease_command.load_project_configuration",
+            "tools.task_orchestrator.github_issue_lease_command.load_pinned_project_configuration",
             return_value=v2_project_config(),
         ), patch(
             "tools.task_orchestrator.github_task_handoff.load_project_configuration",

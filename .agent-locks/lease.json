@@ -1,1 +1,1 @@
-{"base_sha":"c0b4d1f8b1181492704d8052f9688d5f40d17562","claim_id":"7f4c2a91d8e64b0fa35c1e72b9a608cd","claimed_at":"2026-12-04T06:45:03.778774Z","expires_at":"2026-12-04T07:45:03.778774Z","owner":"chatgpt","schema_version":1,"status":"active","task_id":"jet-vpn-intake-smoke"}
+{"base_sha":"c0b4d1f8b1181492704d8052f9688d5f40d17562","claim_id":"7f4c2a91d8e64b0fa35c1e72b9a608cd","claimed_at":"2026-12-04T06:45:03.778774Z","expires_at":"2026-12-04T07:45:03.778774Z","owner":"chatgpt","schema_version":1,"status":"released","task_id":"jet-vpn-intake-smoke"}

@@ -6,17 +6,18 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 class ReusableTaskIntakeWorkflowTests(unittest.TestCase):
-    def test_reusable_workflow_checks_out_caller_and_trusted_control_plane_separately(self):
+    def test_reusable_workflow_checks_out_only_the_pinned_trusted_control_plane(self):
         workflow = (ROOT / ".github/workflows/agent-task-intake-reusable.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_call:", workflow)
         self.assertIn("actions/checkout@v4", workflow)
-        self.assertIn("repository: majidbusy09-blip/jetconfig-vpn", workflow)
-        self.assertIn("ref: 053c1f6e3a695cc8675bc90a679c554ed0e83f18", workflow)
+        self.assertIn("repository: majidbusy09-blip/project-control-plane", workflow)
+        self.assertIn("ref: 182dba57b9d65c92decd81d86c458edd68a672d9", workflow)
+        self.assertNotIn("repository: majidbusy09-blip/jetconfig-vpn", workflow)
         self.assertNotIn("github.workflow_sha", workflow)
         self.assertNotIn("ref: main", workflow)
         self.assertIn("path: .jet-ai/central", workflow)
-        self.assertIn("PYTHONPATH: ${{ github.workspace }}/.jet-ai/central", workflow)
-        self.assertIn('python -m tools.task_orchestrator.github_issue_intake', workflow)
+        self.assertIn("PYTHONPATH: src", workflow)
+        self.assertIn("python -m jet_ai_control_plane.github_issue_intake", workflow)
         self.assertIn('"$GITHUB_EVENT_PATH"', workflow)
         self.assertIn("contents: read", workflow)
         self.assertIn("issues: read", workflow)

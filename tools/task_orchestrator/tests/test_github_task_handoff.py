@@ -32,7 +32,9 @@ def event(operation="claim"):
         "assigned_agent": "any",
         "allow": ["docs/**"],
         "exclude": [],
-        "scope_reason": "Documentation-only.",
+        "scope_reason": (
+            "Read-only investigation." if capability == "investigation" else "Documentation-only."
+        ),
         "verification_profiles": ["python-tooling-tests"],
     }
     body = "<!-- jet-agent-task:v1 -->\n\n" + "```json\n" + json.dumps(task) + "\n```"

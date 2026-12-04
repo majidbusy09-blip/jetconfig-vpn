@@ -41,10 +41,17 @@ class IntakeError(ValueError):
 
 
 def load_project_configuration(root: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Load only bounded, checked-in declarative manifests from the trusted checkout."""
+    """Load bounded declarative manifests, preferring the pinned central checkout."""
+    configured_root = os.environ.get("JET_AI_CENTRAL_PROJECT_ROOT")
+    if configured_root:
+        central_root = Path(configured_root)
+        if not central_root.is_absolute() or central_root.is_symlink() or not central_root.is_dir():
+            raise IntakeError("Pinned central project registry checkout is missing or unsafe.")
+        root = central_root
+
     # The central control-plane layout is authoritative for project-bound
     # task validation. The docs/ layout remains available only for local tests
-    # and legacy developer tooling.
+    # and legacy developer tooling when no central checkout is configured.
     central_schema = root / "schemas" / "project-manifest.schema.json"
     if (root / "schemas").is_dir():
         schema_path = central_schema

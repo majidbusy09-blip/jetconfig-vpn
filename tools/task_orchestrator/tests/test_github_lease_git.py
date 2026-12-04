@@ -176,6 +176,7 @@ class GitHubLeaseTransportTests(unittest.TestCase):
         self.assertEqual(result["base_sha"], "c" * 40)
         self.assertEqual(result["claim_id"], "b" * 16)
         self.assertEqual(result["expires_at"], "2026-11-23T11:30:00Z")
+        self.assertEqual(result["record"], make_lease(task_id="sample-task", owner="chatgpt", claim_id="b" * 16, base_sha="c" * 40, now="2026-11-23T10:30:00Z", duration_minutes=60))
         self.assertEqual(push.call_args.args[3], lock_sha)
 
 

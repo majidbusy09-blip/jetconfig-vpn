@@ -20,7 +20,7 @@ from .github_issue_lease_command import (
     build_issue_lease_request,
 )
 from .github_issue_intake import IntakeError, load_pinned_project_configuration, validate_task_project_binding
-from .github_lease import LeaseError, lock_branch
+from .github_lease import LeaseError, lock_branch, validate_lease
 from .github_task_protocol import GitHubTaskError, validate_issue_body
 
 SHA_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
@@ -82,7 +82,7 @@ def build_task_handoff(
     project_binding = request.get("project_binding")
     expected_result_fields = {
         "task_id", "owner", "claim_id", "status", "base_sha", "expires_at",
-        "lock_branch", "lock_commit", "verified",
+        "lock_branch", "lock_commit", "verified", "record",
     }
     if project_binding is not None:
         expected_result_fields.add("project_binding")
@@ -90,6 +90,22 @@ def build_task_handoff(
         raise TaskHandoffError("Verified lease record has unexpected or missing fields.")
     if result["verified"] is not True or result["status"] != "active":
         raise TaskHandoffError("Handoff requires a remotely verified active lease.")
+    try:
+        canonical_record = validate_lease(result["record"])
+    except LeaseError as exc:
+        raise TaskHandoffError("Lease result must include the complete canonical lease record.") from exc
+    if canonical_record != result["record"]:
+        raise TaskHandoffError("Lease record must use canonical normalized fields.")
+    if (
+        canonical_record.get("status") != "active"
+        or canonical_record.get("task_id") != request["task_id"]
+        or canonical_record.get("owner") != result.get("owner")
+        or canonical_record.get("claim_id") != result.get("claim_id")
+        or canonical_record.get("base_sha") != result.get("base_sha")
+        or canonical_record.get("expires_at") != result.get("expires_at")
+        or canonical_record.get("project_binding") != project_binding
+    ):
+        raise TaskHandoffError("Canonical lease record differs from its verified transport summary.")
     if (
         result["task_id"] != request["task_id"]
         or result["owner"] != command["owner"]
@@ -157,6 +173,7 @@ def build_task_handoff(
         "lease": {
             "operation": operation,
             "previous_claim_id": command.get("previous_claim_id"),
+            "task_id": result["task_id"],
             "owner": result["owner"],
             "claim_id": result["claim_id"],
             "status": result["status"],
@@ -165,6 +182,7 @@ def build_task_handoff(
             "lock_branch": result["lock_branch"],
             "lock_commit": result["lock_commit"],
             "verified": True,
+            "record": canonical_record,
         },
         "workflow": {"run_id": run_id, "run_attempt": run_attempt},
         "execution": {

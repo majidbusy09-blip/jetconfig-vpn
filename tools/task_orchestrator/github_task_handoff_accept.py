@@ -178,19 +178,23 @@ def validate_handoff_for_acceptance(
 
     lease = manifest["lease"]
     lease_fields = {
-        "operation", "previous_claim_id", "owner", "claim_id", "status",
-        "expires_at", "base_sha", "lock_branch", "lock_commit", "verified",
+        "operation", "previous_claim_id", "task_id", "owner", "claim_id", "status",
+        "expires_at", "base_sha", "lock_branch", "lock_commit", "verified", "record",
     }
     if not isinstance(lease, dict) or set(lease) != lease_fields:
         raise HandoffAcceptanceError("Handoff lease record is malformed.")
     try:
         current_lease = validate_lease(lease_record)
+        handoff_lease_record = validate_lease(lease["record"])
         project_binding_for_lease = manifest.get("project_binding") if manifest.get("handoff_schema") == 3 else None
         expected_branch = lock_branch(task_id, project_binding_for_lease)
     except LeaseError as exc:
-        raise HandoffAcceptanceError("Current remote lease record is invalid.") from exc
+        raise HandoffAcceptanceError("Current or embedded canonical lease record is invalid.") from exc
+    if handoff_lease_record != lease["record"]:
+        raise HandoffAcceptanceError("Embedded lease record must use canonical normalized fields.")
     if (
         lease["operation"] not in {"claim", "renew"}
+        or lease["task_id"] != task_id
         or (lease["operation"] == "claim" and lease["previous_claim_id"] is not None)
         or (lease["operation"] == "renew" and (
             not isinstance(lease["previous_claim_id"], str)
@@ -206,7 +210,8 @@ def validate_handoff_for_acceptance(
     ):
         raise HandoffAcceptanceError("Handoff does not identify the current verified lock ref.")
     if (
-        current_lease["task_id"] != task_id
+        current_lease != handoff_lease_record
+        or current_lease["task_id"] != task_id
         or current_lease["owner"] != lease["owner"]
         or current_lease["claim_id"] != lease["claim_id"]
         or current_lease["status"] != "active"

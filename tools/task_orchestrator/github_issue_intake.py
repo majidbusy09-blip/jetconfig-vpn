@@ -52,8 +52,11 @@ def load_project_configuration(root: Path) -> tuple[dict[str, Any], list[dict[st
     # The central control-plane layout is authoritative for project-bound
     # task validation. The docs/ layout remains available only for local tests
     # and legacy developer tooling when no central checkout is configured.
-    central_schema = root / "schemas" / "project-manifest.schema.json"
-    if (root / "schemas").is_dir():
+    schemas_directory = root / "schemas"
+    if schemas_directory.is_symlink():
+        raise IntakeError("Trusted central schema directory must not be a symlink.")
+    central_schema = schemas_directory / "project-manifest.schema.json"
+    if schemas_directory.is_dir():
         schema_path = central_schema
         directory = root / "projects"
     else:

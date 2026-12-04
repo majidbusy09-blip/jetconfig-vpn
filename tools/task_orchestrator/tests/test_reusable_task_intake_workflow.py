@@ -46,6 +46,10 @@ class ReusableTaskIntakeWorkflowTests(unittest.TestCase):
                     workflow,
                 )
 
+    def test_pinned_central_checkout_is_excluded_from_task_worktree_status(self):
+        gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn(".jet-ai/central/", gitignore)
+
     def test_first_party_intake_workflow_uses_single_admission_event_without_opened_duplicates(self):
         workflow = (ROOT / ".github/workflows/agent-task-intake.yml").read_text(encoding="utf-8")
         self.assertIn("issues:", workflow)

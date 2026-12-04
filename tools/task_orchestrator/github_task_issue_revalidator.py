@@ -89,8 +89,12 @@ def revalidate_issue_event(event: dict, *, token: str, repository: str) -> dict:
     if task["schema_version"] == 2:
         try:
             schema, manifests = load_project_configuration(Path(__file__).resolve().parents[2])
+            # Issue-change revalidation is read-only administrative work.
+            # It may validate registered projects; any linked PR is still passed
+            # through validate_agent_pr(), which independently requires activation.
             validate_task_project_binding(
-                task, live_repository, schema=schema, project_manifests=manifests
+                task, live_repository, schema=schema, project_manifests=manifests,
+                require_active=False,
             )
         except IntakeError as exc:
             raise RevalidationError("Changed task project binding is invalid or inactive.") from exc

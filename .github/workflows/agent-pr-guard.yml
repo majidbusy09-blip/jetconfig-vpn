@@ -13,6 +13,8 @@ permissions:
 
 jobs:
   validate-agent-pr:
+    env:
+      JET_AI_CENTRAL_PROJECT_ROOT: ${{ github.workspace }}/.jet-ai/central
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

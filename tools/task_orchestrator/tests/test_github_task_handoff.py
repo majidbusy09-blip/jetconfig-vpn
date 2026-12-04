@@ -8,6 +8,7 @@ from tools.task_orchestrator.github_task_handoff import (
     TaskHandoffError, build_task_handoff,
 )
 from tools.task_orchestrator.project_registry import manifest_digest
+from tools.task_orchestrator.github_lease import make_lease
 
 CLAIM = "a" * 16
 BASE = "b" * 40
@@ -70,6 +71,7 @@ def lease_result(operation="claim"):
             "lock_branch": "agent-locks/sample-task",
             "lock_commit": LOCK,
             "verified": True,
+            "record": make_lease(task_id="sample-task", owner="chatgpt", claim_id=CLAIM, base_sha=BASE, now="2029-12-31T23:00:00Z", duration_minutes=120),
         },
     }
 
@@ -120,6 +122,7 @@ def v2_lease_result(operation="claim", manifest_value=ACTIVE_MANIFEST):
     result = lease_result(operation)
     result["result"]["project_binding"] = binding
     result["result"]["lock_branch"] = lock_branch("sample-task", binding)
+    result["result"]["record"] = make_lease(task_id="sample-task", owner="chatgpt", claim_id=CLAIM, base_sha=BASE, now="2029-12-31T23:00:00Z", duration_minutes=120, project_binding=binding)
     return result
 
 
@@ -139,6 +142,8 @@ class TaskHandoffTests(unittest.TestCase):
         self.assertEqual(result["lease"]["operation"], "claim")
         self.assertIsNone(result["lease"]["previous_claim_id"])
         self.assertEqual(result["lease"]["lock_commit"], LOCK)
+        self.assertEqual(result["lease"]["task_id"], "sample-task")
+        self.assertEqual(result["lease"]["record"]["claimed_at"], "2029-12-31T23:00:00Z")
         self.assertEqual(result["execution"]["status"], "ready-for-agent")
         self.assertFalse(result["execution"]["agent_dispatched"])
         self.assertFalse(result["execution"]["model_called"])

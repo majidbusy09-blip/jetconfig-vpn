@@ -27,7 +27,7 @@ def event(operation="claim"):
         "schema_version": 1,
         "task_id": "sample-task",
         "goal": "A bounded task for the handoff test.",
-        "capability": "documentation",
+        "capability": capability,
         "risk": "low",
         "assigned_agent": "any",
         "allow": ["docs/**"],
@@ -74,7 +74,7 @@ def lease_result(operation="claim"):
     }
 
 
-def v2_event(operation="claim", previous_claim=None):
+def v2_event(operation="claim", previous_claim=None, manifest_value=ACTIVE_MANIFEST, capability="documentation"):
     import json
     task = {
         "schema_version": 2,
@@ -88,12 +88,12 @@ def v2_event(operation="claim", previous_claim=None):
         "scope_reason": "Documentation-only.",
         "verification_profiles": ["python-tooling-tests"],
         "project_binding": {
-            "project_id": ACTIVE_MANIFEST["project_id"],
-            "repository_id": ACTIVE_MANIFEST["repository"]["repository_id"],
-            "repository_full_name": ACTIVE_MANIFEST["repository"]["full_name"],
-            "default_branch": ACTIVE_MANIFEST["repository"]["default_branch"],
-            "manifest_schema_version": ACTIVE_MANIFEST["schema_version"],
-            "manifest_sha256": manifest_digest(ACTIVE_MANIFEST),
+            "project_id": manifest_value["project_id"],
+            "repository_id": manifest_value["repository"]["repository_id"],
+            "repository_full_name": manifest_value["repository"]["full_name"],
+            "default_branch": manifest_value["repository"]["default_branch"],
+            "manifest_schema_version": manifest_value["schema_version"],
+            "manifest_sha256": manifest_digest(manifest_value),
         },
     }
     body = "<!-- jet-agent-task:v2 -->\n\n" + "```json\n" + json.dumps(task) + "\n```"
@@ -105,14 +105,14 @@ def v2_event(operation="claim", previous_claim=None):
     return ev
 
 
-def v2_lease_result(operation="claim"):
+def v2_lease_result(operation="claim", manifest_value=ACTIVE_MANIFEST):
     binding = {
-        "project_id": ACTIVE_MANIFEST["project_id"],
-        "repository_id": ACTIVE_MANIFEST["repository"]["repository_id"],
-        "repository_full_name": ACTIVE_MANIFEST["repository"]["full_name"],
-        "default_branch": ACTIVE_MANIFEST["repository"]["default_branch"],
-        "manifest_schema_version": ACTIVE_MANIFEST["schema_version"],
-        "manifest_sha256": manifest_digest(ACTIVE_MANIFEST),
+        "project_id": manifest_value["project_id"],
+        "repository_id": manifest_value["repository"]["repository_id"],
+        "repository_full_name": manifest_value["repository"]["full_name"],
+        "default_branch": manifest_value["repository"]["default_branch"],
+        "manifest_schema_version": manifest_value["schema_version"],
+        "manifest_sha256": manifest_digest(manifest_value),
     }
     from tools.task_orchestrator.github_lease import lock_branch
     result = lease_result(operation)
@@ -121,8 +121,8 @@ def v2_lease_result(operation="claim"):
     return result
 
 
-def v2_project_config():
-    return PROJECT_SCHEMA, [ACTIVE_MANIFEST]
+def v2_project_config(manifest_value=ACTIVE_MANIFEST):
+    return PROJECT_SCHEMA, [manifest_value]
 
 
 class TaskHandoffTests(unittest.TestCase):
@@ -163,7 +163,7 @@ class TaskHandoffTests(unittest.TestCase):
             "tools.task_orchestrator.github_issue_lease_command.load_pinned_project_configuration",
             return_value=v2_project_config(),
         ), patch(
-            "tools.task_orchestrator.github_task_handoff.load_project_configuration",
+            "tools.task_orchestrator.github_task_handoff.load_pinned_project_configuration",
             return_value=v2_project_config(),
         ):
             result = build_task_handoff(
@@ -175,6 +175,40 @@ class TaskHandoffTests(unittest.TestCase):
         self.assertEqual(result["project_binding"]["manifest_sha256"], manifest_digest(ACTIVE_MANIFEST))
         self.assertEqual(result["lease"]["base_sha"], BASE)
 
+
+    def test_builds_registered_low_risk_investigation_handoff_without_activation(self):
+        registered = copy.deepcopy(ACTIVE_MANIFEST)
+        registered["lifecycle"] = "registered"
+        with patch(
+            "tools.task_orchestrator.github_issue_lease_command.load_pinned_project_configuration",
+            return_value=v2_project_config(registered),
+        ), patch(
+            "tools.task_orchestrator.github_task_handoff.load_pinned_project_configuration",
+            return_value=v2_project_config(registered),
+        ):
+            result = build_task_handoff(
+                v2_event(manifest_value=registered, capability="investigation"),
+                v2_lease_result(manifest_value=registered),
+                run_id=12345, run_attempt=1, now="2029-12-31T23:00:00Z",
+            )
+        self.assertEqual(result["handoff_schema"], 3)
+        self.assertEqual(result["task"]["capability"], "investigation")
+        self.assertEqual(result["project_binding"]["project_id"], registered["project_id"])
+        self.assertFalse(result["execution"]["agent_dispatched"])
+        self.assertFalse(result["execution"]["model_called"])
+
+        with patch(
+            "tools.task_orchestrator.github_issue_lease_command.load_pinned_project_configuration",
+            return_value=v2_project_config(registered),
+        ), patch(
+            "tools.task_orchestrator.github_task_handoff.load_pinned_project_configuration",
+            return_value=v2_project_config(registered),
+        ), self.assertRaises(TaskHandoffError):
+            build_task_handoff(
+                v2_event(manifest_value=registered, capability="documentation"),
+                v2_lease_result(manifest_value=registered),
+                run_id=12345, run_attempt=1, now="2029-12-31T23:00:00Z",
+            )
 
     def test_rejects_mismatched_or_unverified_lease(self):
         for mutate in (

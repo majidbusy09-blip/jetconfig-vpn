@@ -110,7 +110,17 @@ def build_issue_lease_request(event: Any) -> dict[str, Any]:
         if task["schema_version"] == 2:
             try:
                 schema, manifests = load_project_configuration(Path(__file__).resolve().parents[2])
-                project_binding = validate_task_project_binding(task, repository, schema=schema, project_manifests=manifests)
+                # A lease is coordination metadata, not implementation authorization.
+                # Before activation, permit only low-risk investigation tasks to claim
+                # a lease. PR validation still requires an active project, so this
+                # cannot authorize source changes or code execution.
+                preactivation_investigation = (
+                    task.get("capability") == "investigation" and task.get("risk") == "low"
+                )
+                project_binding = validate_task_project_binding(
+                    task, repository, schema=schema, project_manifests=manifests,
+                    require_active=not preactivation_investigation,
+                )
             except IntakeError as exc:
                 raise IssueLeaseCommandError("Task project binding failed trusted validation.") from exc
     except GitHubTaskError as exc:

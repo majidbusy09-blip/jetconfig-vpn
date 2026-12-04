@@ -29,7 +29,7 @@ from .project_namespace import lease_record_path
 from .github_task_pr_guard import GuardError, api_get
 from .github_task_protocol import GitHubTaskError, validate_issue_body
 from .github_issue_intake import (
-    IntakeError, load_project_configuration, validate_task_project_binding,
+    IntakeError, load_pinned_project_configuration, validate_task_project_binding,
 )
 
 SHA_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
@@ -138,9 +138,13 @@ def validate_handoff_for_acceptance(
         if not isinstance(project_schema, dict) or not isinstance(project_manifests, list):
             raise HandoffAcceptanceError("Trusted project manifest configuration is unavailable.")
         try:
+            preactivation_investigation = (
+                task.get("capability") == "investigation" and task.get("risk") == "low"
+            )
             expected_binding = validate_task_project_binding(
                 task, repository_metadata, schema=project_schema,
                 project_manifests=project_manifests,
+                require_active=not preactivation_investigation,
             )
         except IntakeError as exc:
             raise HandoffAcceptanceError("Current project binding failed trusted validation.") from exc
@@ -347,7 +351,7 @@ def _refresh_existing_task(
         if record.get("github_project_binding") != expected_binding:
             raise HandoffAcceptanceError("Project identity changed; explicit project migration is required.")
         try:
-            schema, manifests = load_project_configuration(root)
+            schema, manifests = load_pinned_project_configuration()
         except IntakeError as exc:
             raise HandoffAcceptanceError("Trusted project memory manifest is unavailable.") from exc
         matches = [item for item in manifests if item.get("project_id") == expected_binding["project_id"]]
@@ -401,7 +405,7 @@ def accept_handoff(
     project_schema = project_manifests = None
     if manifest.get("handoff_schema") == 3:
         try:
-            project_schema, project_manifests = load_project_configuration(Path(__file__).resolve().parents[2])
+            project_schema, project_manifests = load_pinned_project_configuration()
         except IntakeError as exc:
             raise HandoffAcceptanceError("Trusted project manifest configuration is unavailable.") from exc
     lease_binding = manifest.get("project_binding") if manifest.get("handoff_schema") == 3 else None

@@ -39,6 +39,8 @@ concurrency:
 jobs:
   audit:
     name: Verify generated code index and memory freshness
+    env:
+      JET_AI_CENTRAL_PROJECT_ROOT: ${{ github.workspace }}/.jet-ai/central
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

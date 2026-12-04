@@ -132,7 +132,7 @@ class IssueLeaseCommandTests(unittest.TestCase):
         release.assert_called_once()
         self.assertEqual(result["operation"], "release")
 
-    def test_registered_v2_project_cannot_claim_a_lease_from_read_only_intake(self):
+    def test_registered_v2_project_allows_only_low_risk_investigation_lease(self):
         from pathlib import Path
         from tools.task_orchestrator.project_registry import manifest_digest
         root = Path(__file__).resolve().parents[3]
@@ -147,25 +147,33 @@ class IssueLeaseCommandTests(unittest.TestCase):
             "manifest_schema_version": manifest["schema_version"],
             "manifest_sha256": manifest_digest(manifest),
         }
-        event = issue_event(f"/jet-agent claim chatgpt {CLAIM_A}")
-        ticks = chr(96) * 3
-        event["issue"]["body"] = chr(10).join([
-            "<!-- jet-agent-task:v2 -->", "", ticks + "json",
-            json.dumps({
-                "schema_version": 2, "task_id": "sample-task",
-                "goal": "A bounded test task.", "capability": "documentation", "risk": "low",
-                "assigned_agent": "any", "allow": ["docs/**"], "exclude": [],
-                "scope_reason": "Documentation-only validation.",
-                "verification_profiles": ["python-tooling-tests"], "project_binding": binding,
-            }),
-            ticks,
-        ])
+
+        def make_event(capability, risk):
+            event = issue_event(f"/jet-agent claim chatgpt {CLAIM_A}")
+            ticks = chr(96) * 3
+            event["issue"]["body"] = chr(10).join([
+                "<!-- jet-agent-task:v2 -->", "", ticks + "json",
+                json.dumps({
+                    "schema_version": 2, "task_id": "sample-task",
+                    "goal": "Inspect the registered project's task-intake integration.",
+                    "capability": capability, "risk": risk,
+                    "assigned_agent": "any", "allow": ["docs/**"], "exclude": [],
+                    "scope_reason": "Read-only investigation; no implementation PR is authorized.",
+                    "verification_profiles": ["python-tooling-tests"], "project_binding": binding,
+                }),
+                ticks,
+            ])
+            return event
+
         with patch(
             "tools.task_orchestrator.github_issue_lease_command.load_project_configuration",
             return_value=(schema, [manifest]),
         ):
-            with self.assertRaises(IssueLeaseCommandError):
-                build_issue_lease_request(event)
+            request = build_issue_lease_request(make_event("investigation", "low"))
+            self.assertEqual(request["project_binding"], binding)
+            for capability, risk in (("documentation", "low"), ("investigation", "medium")):
+                with self.subTest(capability=capability, risk=risk), self.assertRaises(IssueLeaseCommandError):
+                    build_issue_lease_request(make_event(capability, risk))
 
     def test_v2_issue_lease_request_and_execution_preserve_project_binding(self):
         from pathlib import Path

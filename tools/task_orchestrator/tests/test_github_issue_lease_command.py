@@ -148,8 +148,13 @@ class IssueLeaseCommandTests(unittest.TestCase):
             "manifest_sha256": manifest_digest(manifest),
         }
 
-        def make_event(capability, risk):
-            event = issue_event(f"/jet-agent claim chatgpt {CLAIM_A}")
+        def make_event(capability, risk, operation="claim"):
+            command = (
+                f"/jet-agent release chatgpt {CLAIM_A}"
+                if operation == "release"
+                else f"/jet-agent claim chatgpt {CLAIM_A}"
+            )
+            event = issue_event(command)
             ticks = chr(96) * 3
             event["issue"]["body"] = chr(10).join([
                 "<!-- jet-agent-task:v2 -->", "", ticks + "json",
@@ -171,7 +176,12 @@ class IssueLeaseCommandTests(unittest.TestCase):
         ):
             request = build_issue_lease_request(make_event("investigation", "low"))
             self.assertEqual(request["project_binding"], binding)
-            for capability, risk in (("documentation", "low"), ("investigation", "medium")):
+            release_request = build_issue_lease_request(
+                make_event("documentation", "low", operation="release")
+            )
+            self.assertEqual(release_request["command"]["operation"], "release")
+            for capability, risk in (("documentation", "low"), ("investigation", "medium"),
+                                     ("implementation", "low")):
                 with self.subTest(capability=capability, risk=risk), self.assertRaises(IssueLeaseCommandError):
                     build_issue_lease_request(make_event(capability, risk))
 

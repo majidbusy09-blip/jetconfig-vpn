@@ -128,7 +128,7 @@ class TaskIssueRevalidatorTests(unittest.TestCase):
             json.dumps(task) + "\n" + fence
         )
         with patch(
-            "tools.task_orchestrator.github_task_issue_revalidator.load_project_configuration",
+            "tools.task_orchestrator.github_task_issue_revalidator.load_pinned_project_configuration",
             return_value=(schema, [manifest]),
         ), patch(
             "tools.task_orchestrator.github_task_issue_revalidator.api_get",
@@ -179,7 +179,7 @@ class TaskIssueRevalidatorTests(unittest.TestCase):
         pr_body = "<!-- jet-agent-pr:v2 -->\n" + fence + "json\n" + json.dumps(pr_envelope) + "\n" + fence
         pr = {"number": 7, "state": "open", "body": pr_body}
         with patch(
-            "tools.task_orchestrator.github_task_issue_revalidator.load_project_configuration",
+            "tools.task_orchestrator.github_task_issue_revalidator.load_pinned_project_configuration",
             return_value=(schema, [manifest]),
         ), patch(
             "tools.task_orchestrator.github_task_issue_revalidator.api_get",

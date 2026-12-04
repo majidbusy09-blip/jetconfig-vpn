@@ -67,6 +67,7 @@ def manifest():
             "status": "active", "base_sha": BASE, "expires_at": EXPIRES,
             "lock_branch": "agent-locks/" + TASK_ID,
             "lock_commit": LOCK_COMMIT, "verified": True,
+            "record": make_lease(task_id=TASK_ID, owner="chatgpt", claim_id=CLAIM, base_sha=BASE, now=NOW, duration_minutes=120),
         },
     }
     return build_task_handoff(event, result, run_id=123, run_attempt=1, now=NOW)
@@ -417,6 +418,7 @@ class HandoffAcceptanceTests(unittest.TestCase):
                     "expires_at": lease_record["expires_at"],
                     "lock_branch": "agent-locks/" + TASK_ID,
                     "lock_commit": LOCK_COMMIT, "verified": True,
+                    "record": lease_record,
                 },
             }
             handoff = build_task_handoff(
@@ -479,6 +481,7 @@ class HandoffAcceptanceTests(unittest.TestCase):
                     "expires_at": renewed_lease["expires_at"],
                     "lock_branch": "agent-locks/" + TASK_ID,
                     "lock_commit": renewed_lock, "verified": True,
+                    "record": renewed_lease,
                 },
             }
             wrong_handoff = build_task_handoff(
@@ -514,6 +517,7 @@ class HandoffAcceptanceTests(unittest.TestCase):
                     "expires_at": renewed_lease["expires_at"],
                     "lock_branch": "agent-locks/" + TASK_ID,
                     "lock_commit": renewed_lock, "verified": True,
+                    "record": renewed_lease,
                 },
             }
             renewed_handoff = build_task_handoff(

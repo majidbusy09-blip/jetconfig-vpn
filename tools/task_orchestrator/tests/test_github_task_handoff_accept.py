@@ -40,9 +40,7 @@ def issue_event(operation="claim", claim_id=CLAIM, previous_claim_id=CLAIM):
         "goal": "A bounded task for the handoff acceptance test.",
         "capability": "documentation", "risk": "low",
         "assigned_agent": "any", "allow": ["docs/**"], "exclude": [],
-        "scope_reason": (
-            "Read-only investigation." if capability == "investigation" else "Documentation-only."
-        ), "verification_profiles": ["python-tooling-tests"],
+        "scope_reason": "Documentation-only.", "verification_profiles": ["python-tooling-tests"],
     }
     body = "<!-- jet-agent-task:v1 -->\n\n" + "```json\n" + json.dumps(task) + "\n```"
     return {
@@ -97,7 +95,9 @@ def v2_issue_event(operation="claim", claim_id=CLAIM, previous_claim_id=CLAIM,
         "goal": "A bounded task for the handoff acceptance test.",
         "capability": capability, "risk": "low",
         "assigned_agent": "any", "allow": ["docs/**"], "exclude": [],
-        "scope_reason": "Documentation-only.", "verification_profiles": ["python-tooling-tests"],
+        "scope_reason": (
+            "Read-only investigation." if capability == "investigation" else "Documentation-only."
+        ), "verification_profiles": ["python-tooling-tests"],
         "project_binding": {
             "project_id": manifest_value["project_id"],
             "repository_id": manifest_value["repository"]["repository_id"],

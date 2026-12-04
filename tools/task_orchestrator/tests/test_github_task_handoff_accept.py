@@ -149,7 +149,7 @@ def v2_handoff(operation="claim", claim_id=CLAIM, previous_claim_id=CLAIM, base_
         "tools.task_orchestrator.github_issue_lease_command.load_pinned_project_configuration",
         return_value=(PROJECT_SCHEMA, [ACTIVE_MANIFEST]),
     ), patch(
-        "tools.task_orchestrator.github_task_handoff.load_project_configuration",
+        "tools.task_orchestrator.github_task_handoff.load_pinned_project_configuration",
         return_value=(PROJECT_SCHEMA, [ACTIVE_MANIFEST]),
     ):
         return build_task_handoff(ev, lease_result, run_id=run_id, run_attempt=1, now=NOW), lease_record
@@ -274,7 +274,7 @@ class HandoffAcceptanceTests(unittest.TestCase):
                     "tools.task_orchestrator.github_task_handoff_accept.api_get",
                     side_effect=[v2_current_issue(), REPOSITORY_METADATA],
                 ), patch(
-                    "tools.task_orchestrator.github_task_handoff_accept.load_project_configuration",
+                    "tools.task_orchestrator.github_task_handoff_accept.load_pinned_project_configuration",
                     return_value=(PROJECT_SCHEMA, [ACTIVE_MANIFEST]),
                 ), patch(
                     "tools.task_orchestrator.github_task_handoff_accept._read_current_lease",

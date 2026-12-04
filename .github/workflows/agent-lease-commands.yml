@@ -12,6 +12,7 @@ jobs:
   lease-command:
     env:
       PYTHONDONTWRITEBYTECODE: "1"
+      JET_AI_CENTRAL_PROJECT_ROOT: ${{ github.workspace }}/.jet-ai/central
     if: >-
       github.event.issue.pull_request == null &&
       github.event.issue.state == 'open' &&

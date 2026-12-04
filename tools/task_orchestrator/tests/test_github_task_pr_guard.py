@@ -175,7 +175,7 @@ class TaskPRGuardTests(unittest.TestCase):
             "tools.task_orchestrator.github_task_pr_guard.api_get",
             side_effect=api_responses(issue_body=issue_body),
         ), patch(
-            "tools.task_orchestrator.github_task_pr_guard.load_project_configuration",
+            "tools.task_orchestrator.github_task_pr_guard.load_pinned_project_configuration",
             return_value=(PROJECT_SCHEMA, [ACTIVE_MANIFEST]),
         ):
             result = validate_agent_pr(
@@ -193,7 +193,7 @@ class TaskPRGuardTests(unittest.TestCase):
                     "tools.task_orchestrator.github_task_pr_guard.api_get",
                     side_effect=api_responses(issue_body=v2_task_body()),
                 ), patch(
-                    "tools.task_orchestrator.github_task_pr_guard.load_project_configuration",
+                    "tools.task_orchestrator.github_task_pr_guard.load_pinned_project_configuration",
                     return_value=(PROJECT_SCHEMA, [ACTIVE_MANIFEST]),
                 ), self.assertRaises(GuardError):
                     validate_agent_pr(
@@ -210,7 +210,7 @@ class TaskPRGuardTests(unittest.TestCase):
             "tools.task_orchestrator.github_task_pr_guard.api_get",
             side_effect=api_responses(issue_body=issue_body),
         ), patch(
-            "tools.task_orchestrator.github_task_pr_guard.load_project_configuration",
+            "tools.task_orchestrator.github_task_pr_guard.load_pinned_project_configuration",
             return_value=(PROJECT_SCHEMA, [ACTIVE_MANIFEST]),
         ):
             result = validate_agent_pr(
@@ -229,7 +229,7 @@ class TaskPRGuardTests(unittest.TestCase):
                 "tools.task_orchestrator.github_task_pr_guard.api_get",
                 side_effect=api_responses(issue_body=issue_body),
             ), patch(
-                "tools.task_orchestrator.github_task_pr_guard.load_project_configuration",
+                "tools.task_orchestrator.github_task_pr_guard.load_pinned_project_configuration",
                 return_value=(PROJECT_SCHEMA, [ACTIVE_MANIFEST]),
             ), self.assertRaises(GuardError):
                 validate_agent_pr(
@@ -242,7 +242,7 @@ class TaskPRGuardTests(unittest.TestCase):
             "tools.task_orchestrator.github_task_pr_guard.api_get",
             side_effect=api_responses(issue_body=tampered_issue),
         ), patch(
-            "tools.task_orchestrator.github_task_pr_guard.load_project_configuration",
+            "tools.task_orchestrator.github_task_pr_guard.load_pinned_project_configuration",
             return_value=(PROJECT_SCHEMA, [ACTIVE_MANIFEST]),
         ), self.assertRaises(GuardError):
             validate_agent_pr(
@@ -293,7 +293,7 @@ class TaskPRGuardTests(unittest.TestCase):
             "tools.task_orchestrator.github_task_pr_guard.api_get",
             side_effect=api_responses(issue_body=issue_body, lease_record_binding=other),
         ), patch(
-            "tools.task_orchestrator.github_task_pr_guard.load_project_configuration",
+            "tools.task_orchestrator.github_task_pr_guard.load_pinned_project_configuration",
             return_value=(PROJECT_SCHEMA, [ACTIVE_MANIFEST]),
         ), self.assertRaises(GuardError):
             validate_agent_pr(

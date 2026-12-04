@@ -237,11 +237,10 @@ class TaskHandoffTests(unittest.TestCase):
 
     def test_rejects_expired_lease_and_invalid_run_identity(self):
         payload = lease_result()
-        payload["result"]["expires_at"] = "2029-12-31T22:59:59Z"
         with self.assertRaisesRegex(TaskHandoffError, "expired"):
             build_task_handoff(
                 event(), payload, run_id=1, run_attempt=1,
-                now="2029-12-31T23:00:00Z",
+                now="2030-01-01T01:00:01Z",
             )
         with self.assertRaises(TaskHandoffError):
             build_task_handoff(

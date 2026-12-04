@@ -226,6 +226,8 @@ class TaskHandoffTests(unittest.TestCase):
             lambda p: p["result"].update(status="released"),
             lambda p: p["result"].update(lock_branch="agent-locks/other-task"),
             lambda p: p["result"].update(lock_commit="not-a-sha"),
+            lambda p: p["result"].pop("record"),
+            lambda p: p["result"]["record"].update(claim_id="e" * 16),
         ):
             payload = lease_result()
             mutate(payload)

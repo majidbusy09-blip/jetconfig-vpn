@@ -40,7 +40,7 @@ def issue_event(operation="claim", claim_id=CLAIM, previous_claim_id=CLAIM):
         "goal": "A bounded task for the handoff acceptance test.",
         "capability": "documentation", "risk": "low",
         "assigned_agent": "any", "allow": ["docs/**"], "exclude": [],
-        "scope_reason": "Documentation-only.", "verification_profiles": ["python-tooling-tests"],
+        "scope_reason": "Read-only investigation.", "verification_profiles": ["python-tooling-tests"],
     }
     body = "<!-- jet-agent-task:v1 -->\n\n" + "```json\n" + json.dumps(task) + "\n```"
     return {
@@ -153,7 +153,7 @@ def v2_handoff(operation="claim", claim_id=CLAIM, previous_claim_id=CLAIM, base_
         return_value=(PROJECT_SCHEMA, [manifest_value]),
     ), patch(
         "tools.task_orchestrator.github_task_handoff.load_pinned_project_configuration",
-        return_value=(PROJECT_SCHEMA, [ACTIVE_MANIFEST]),
+        return_value=(PROJECT_SCHEMA, [manifest_value]),
     ):
         return build_task_handoff(ev, lease_result, run_id=run_id, run_attempt=1, now=NOW), lease_record
 

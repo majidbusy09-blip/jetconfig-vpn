@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .github_issue_intake import TASK_LABEL, IntakeError, load_project_configuration, validate_task_project_binding
+from .github_issue_intake import TASK_LABEL, IntakeError, load_pinned_project_configuration, validate_task_project_binding
 from .github_lease_git import LeaseGitError, claim_or_renew, release
 from .github_task_protocol import GitHubTaskError, validate_issue_body
 
@@ -110,7 +110,7 @@ def build_issue_lease_request(event: Any) -> dict[str, Any]:
         task = validate_issue_body(issue.get("body"), repository_metadata=repository, allow_legacy_jet_vpn=True)
         if task["schema_version"] == 2:
             try:
-                schema, manifests = load_project_configuration(Path(__file__).resolve().parents[2])
+                schema, manifests = load_pinned_project_configuration()
                 # A lease is coordination metadata, not implementation authorization.
                 # A registered project may release an existing lease, or claim/renew
                 # only a low-risk investigation lease. The PR guard independently

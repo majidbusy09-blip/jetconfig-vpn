@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from .agent_contract import ContractValidationError, _path, _path_matches
 from .github_issue_intake import (
-    TASK_LABEL, IntakeError, load_project_configuration, validate_task_project_binding,
+    TASK_LABEL, IntakeError, load_pinned_project_configuration, validate_task_project_binding,
 )
 from .github_lease import LeaseError, lock_branch, validate_lease
 from .project_namespace import ProjectNamespaceError, lease_record_path
@@ -223,7 +223,7 @@ def validate_agent_pr(event, *, token, repository, now=None):
     project_binding = None
     if task["schema_version"] == 2:
         try:
-            schema, manifests = load_project_configuration(Path(__file__).resolve().parents[2])
+            schema, manifests = load_pinned_project_configuration()
             project_binding = validate_task_project_binding(
                 task, live_repository, schema=schema, project_manifests=manifests
             )

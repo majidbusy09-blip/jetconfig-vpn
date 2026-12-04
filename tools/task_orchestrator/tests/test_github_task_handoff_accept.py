@@ -146,7 +146,7 @@ def v2_handoff(operation="claim", claim_id=CLAIM, previous_claim_id=CLAIM, base_
         },
     }
     with patch(
-        "tools.task_orchestrator.github_issue_lease_command.load_project_configuration",
+        "tools.task_orchestrator.github_issue_lease_command.load_pinned_project_configuration",
         return_value=(PROJECT_SCHEMA, [ACTIVE_MANIFEST]),
     ), patch(
         "tools.task_orchestrator.github_task_handoff.load_project_configuration",

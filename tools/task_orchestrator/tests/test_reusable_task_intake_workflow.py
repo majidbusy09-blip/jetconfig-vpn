@@ -25,6 +25,27 @@ class ReusableTaskIntakeWorkflowTests(unittest.TestCase):
         self.assertNotIn("contents: write", workflow)
         self.assertNotIn("issues: write", workflow)
 
+    def test_lease_pr_guard_and_revalidation_share_the_pinned_central_registry(self):
+        workflows = (
+            ".github/workflows/agent-lease-commands.yml",
+            ".github/workflows/agent-pr-guard.yml",
+            ".github/workflows/agent-task-pr-revalidation.yml",
+            ".github/workflows/project-memory-audit.yml",
+            ".github/workflows/central-task-inbox.yml",
+        )
+        for relative in workflows:
+            with self.subTest(workflow=relative):
+                workflow = (ROOT / relative).read_text(encoding="utf-8")
+                self.assertIn("repository: majidbusy09-blip/project-control-plane", workflow)
+                self.assertIn("ref: 182dba57b9d65c92decd81d86c458edd68a672d9", workflow)
+                self.assertIn("path: .jet-ai/central", workflow)
+                self.assertIn("token: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}", workflow)
+                self.assertIn("persist-credentials: false", workflow)
+                self.assertIn(
+                    "JET_AI_CENTRAL_PROJECT_ROOT: ${{ github.workspace }}/.jet-ai/central",
+                    workflow,
+                )
+
     def test_first_party_intake_workflow_uses_single_admission_event_without_opened_duplicates(self):
         workflow = (ROOT / ".github/workflows/agent-task-intake.yml").read_text(encoding="utf-8")
         self.assertIn("issues:", workflow)

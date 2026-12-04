@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 
 from .github_issue_intake import (
-    TASK_LABEL, IntakeError, load_project_configuration, validate_task_project_binding,
+    TASK_LABEL, IntakeError, load_pinned_project_configuration, validate_task_project_binding,
 )
 from .github_task_pr_guard import (
     GuardError,
@@ -88,7 +88,7 @@ def revalidate_issue_event(event: dict, *, token: str, repository: str) -> dict:
             raise RevalidationError("Event repository identity differs from live GitHub metadata.")
     if task["schema_version"] == 2:
         try:
-            schema, manifests = load_project_configuration(Path(__file__).resolve().parents[2])
+            schema, manifests = load_pinned_project_configuration()
             # Issue-change revalidation is read-only administrative work.
             # It may validate registered projects; any linked PR is still passed
             # through validate_agent_pr(), which independently requires activation.

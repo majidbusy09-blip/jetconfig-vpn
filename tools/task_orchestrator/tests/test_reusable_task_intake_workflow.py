@@ -30,6 +30,8 @@ class ReusableTaskIntakeWorkflowTests(unittest.TestCase):
             ".github/workflows/agent-lease-commands.yml",
             ".github/workflows/agent-pr-guard.yml",
             ".github/workflows/agent-task-pr-revalidation.yml",
+            ".github/workflows/project-memory-audit.yml",
+            ".github/workflows/central-task-inbox.yml",
         )
         for relative in workflows:
             with self.subTest(workflow=relative):

@@ -5,7 +5,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.task_orchestrator.github_issue_intake import (\n    IntakeError, build_intake, load_project_configuration, load_pinned_project_configuration,\n)
+from tools.task_orchestrator.github_issue_intake import (
+    IntakeError, build_intake, load_project_configuration, load_pinned_project_configuration,
+)
 from tools.task_orchestrator.project_registry import manifest_digest
 
 ROOT = Path(__file__).resolve().parents[3]

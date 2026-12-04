@@ -4,3 +4,6 @@
 # Python bytecode is transient and must never dirty a task workspace.
 __pycache__/
 *.py[cod]
+
+# Trusted pinned central registry checkout must not dirty the task worktree.
+.jet-ai/central/

@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +42,16 @@ class IntakeError(ValueError):
 
 def load_project_configuration(root: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Load only bounded, checked-in declarative manifests from the trusted checkout."""
-    schema_path = root / "docs" / "PROJECT_MANIFEST_SCHEMA.json"
+    # The central control-plane layout is authoritative for project-bound
+    # task validation. The docs/ layout remains available only for local tests
+    # and legacy developer tooling.
+    central_schema = root / "schemas" / "project-manifest.schema.json"
+    if (root / "schemas").is_dir():
+        schema_path = central_schema
+        directory = root / "projects"
+    else:
+        schema_path = root / "docs" / "PROJECT_MANIFEST_SCHEMA.json"
+        directory = root / "docs" / "projects"
     if schema_path.is_symlink() or not schema_path.is_file() or schema_path.stat().st_size > 512_000:
         raise IntakeError("Trusted project manifest schema is missing or unsafe.")
     try:
@@ -51,7 +61,6 @@ def load_project_configuration(root: Path) -> tuple[dict[str, Any], list[dict[st
     if not isinstance(schema, dict):
         raise IntakeError("Trusted project manifest schema must be an object.")
 
-    directory = root / "docs" / "projects"
     if directory.is_symlink():
         raise IntakeError("Trusted project manifest directory must not be a symlink.")
     if not directory.exists():
@@ -90,6 +99,17 @@ def load_project_configuration(root: Path) -> tuple[dict[str, Any], list[dict[st
     if len(project_ids) != len(set(project_ids)) or len(repository_ids) != len(set(repository_ids)):
         raise IntakeError("Trusted project manifests contain duplicate project or repository identities.")
     return schema, manifests
+
+
+def load_pinned_project_configuration() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Load the project registry only from the workflow's pinned central checkout."""
+    configured_root = os.environ.get("JET_AI_CENTRAL_PROJECT_ROOT")
+    if not isinstance(configured_root, str) or not configured_root.strip():
+        raise IntakeError("Pinned central project registry checkout is required.")
+    root = Path(configured_root)
+    if not root.is_absolute():
+        raise IntakeError("Central project registry path must be absolute.")
+    return load_project_configuration(root)
 
 
 def validate_task_project_binding(

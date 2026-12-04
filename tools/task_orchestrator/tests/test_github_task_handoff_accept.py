@@ -88,20 +88,21 @@ def current_lease():
     )
 
 
-def v2_issue_event(operation="claim", claim_id=CLAIM, previous_claim_id=CLAIM):
+def v2_issue_event(operation="claim", claim_id=CLAIM, previous_claim_id=CLAIM,
+                   manifest_value=ACTIVE_MANIFEST, capability="documentation"):
     task = {
         "schema_version": 2, "task_id": TASK_ID,
         "goal": "A bounded task for the handoff acceptance test.",
-        "capability": "documentation", "risk": "low",
+        "capability": capability, "risk": "low",
         "assigned_agent": "any", "allow": ["docs/**"], "exclude": [],
         "scope_reason": "Documentation-only.", "verification_profiles": ["python-tooling-tests"],
         "project_binding": {
-            "project_id": ACTIVE_MANIFEST["project_id"],
-            "repository_id": ACTIVE_MANIFEST["repository"]["repository_id"],
-            "repository_full_name": ACTIVE_MANIFEST["repository"]["full_name"],
-            "default_branch": ACTIVE_MANIFEST["repository"]["default_branch"],
-            "manifest_schema_version": ACTIVE_MANIFEST["schema_version"],
-            "manifest_sha256": manifest_digest(ACTIVE_MANIFEST),
+            "project_id": manifest_value["project_id"],
+            "repository_id": manifest_value["repository"]["repository_id"],
+            "repository_full_name": manifest_value["repository"]["full_name"],
+            "default_branch": manifest_value["repository"]["default_branch"],
+            "manifest_schema_version": manifest_value["schema_version"],
+            "manifest_sha256": manifest_digest(manifest_value),
         },
     }
     body = "<!-- jet-agent-task:v2 -->\n\n" + "```json\n" + json.dumps(task) + "\n```"
@@ -110,8 +111,8 @@ def v2_issue_event(operation="claim", claim_id=CLAIM, previous_claim_id=CLAIM):
     return ev
 
 
-def v2_current_issue():
-    ev = v2_issue_event()
+def v2_current_issue(manifest_value=ACTIVE_MANIFEST, capability="documentation"):
+    ev = v2_issue_event(manifest_value=manifest_value, capability=capability)
     return {
         "number": 42, "state": "open", "body": ev["issue"]["body"],
         "html_url": ev["issue"]["html_url"],
@@ -119,15 +120,17 @@ def v2_current_issue():
     }
 
 
-def v2_handoff(operation="claim", claim_id=CLAIM, previous_claim_id=CLAIM, base_sha=BASE, lock_commit=LOCK_COMMIT, run_id=321):
-    ev = v2_issue_event(operation, claim_id, previous_claim_id)
+def v2_handoff(operation="claim", claim_id=CLAIM, previous_claim_id=CLAIM, base_sha=BASE,
+               lock_commit=LOCK_COMMIT, run_id=321, manifest_value=ACTIVE_MANIFEST,
+               capability="documentation"):
+    ev = v2_issue_event(operation, claim_id, previous_claim_id, manifest_value, capability)
     binding = {
-        "project_id": ACTIVE_MANIFEST["project_id"],
-        "repository_id": ACTIVE_MANIFEST["repository"]["repository_id"],
-        "repository_full_name": ACTIVE_MANIFEST["repository"]["full_name"],
-        "default_branch": ACTIVE_MANIFEST["repository"]["default_branch"],
-        "manifest_schema_version": ACTIVE_MANIFEST["schema_version"],
-        "manifest_sha256": manifest_digest(ACTIVE_MANIFEST),
+        "project_id": manifest_value["project_id"],
+        "repository_id": manifest_value["repository"]["repository_id"],
+        "repository_full_name": manifest_value["repository"]["full_name"],
+        "default_branch": manifest_value["repository"]["default_branch"],
+        "manifest_schema_version": manifest_value["schema_version"],
+        "manifest_sha256": manifest_digest(manifest_value),
     }
     lease_record = make_lease(
         task_id=TASK_ID, owner="chatgpt", claim_id=claim_id,
@@ -147,7 +150,7 @@ def v2_handoff(operation="claim", claim_id=CLAIM, previous_claim_id=CLAIM, base_
     }
     with patch(
         "tools.task_orchestrator.github_issue_lease_command.load_pinned_project_configuration",
-        return_value=(PROJECT_SCHEMA, [ACTIVE_MANIFEST]),
+        return_value=(PROJECT_SCHEMA, [manifest_value]),
     ), patch(
         "tools.task_orchestrator.github_task_handoff.load_pinned_project_configuration",
         return_value=(PROJECT_SCHEMA, [ACTIVE_MANIFEST]),
@@ -227,6 +230,21 @@ class HandoffAcceptanceTests(unittest.TestCase):
                     repository=REPOSITORY, repository_metadata=REPOSITORY_METADATA, now=NOW,
                 )
 
+
+    def test_accepts_registered_low_risk_investigation_handoff_without_activating_project(self):
+        registered = copy.deepcopy(ACTIVE_MANIFEST)
+        registered["lifecycle"] = "registered"
+        handoff, lease_record = v2_handoff(
+            manifest_value=registered, capability="investigation"
+        )
+        task = validate_handoff_for_acceptance(
+            handoff, v2_current_issue(manifest_value=registered, capability="investigation"),
+            lease_record, LOCK_COMMIT,
+            repository=REPOSITORY, repository_metadata=REPOSITORY_METADATA,
+            project_schema=PROJECT_SCHEMA, project_manifests=[registered], now=NOW,
+        )
+        self.assertEqual(task["capability"], "investigation")
+        self.assertEqual(handoff["project_binding"]["project_id"], registered["project_id"])
 
     def test_accepts_v2_project_binding_and_persists_it_with_pinned_base_sha(self):
         handoff, lease_record = v2_handoff()

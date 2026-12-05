@@ -111,19 +111,12 @@ def build_issue_lease_request(event: Any) -> dict[str, Any]:
         if task["schema_version"] == 2:
             try:
                 schema, manifests = load_pinned_project_configuration()
-                # A lease is coordination metadata, not implementation authorization.
-                # A registered project may release an existing lease, or claim/renew
-                # only a low-risk investigation lease. The PR guard independently
-                # requires an active project before any implementation PR is accepted.
+                # A registered project is a hard stop for all new/renewed leases.
+                # Releasing an existing lease remains permitted for safe cleanup.
                 preactivation_release = command["operation"] == "release"
-                preactivation_investigation = (
-                    command["operation"] in {"claim", "renew"}
-                    and task.get("capability") == "investigation"
-                    and task.get("risk") == "low"
-                )
                 project_binding = validate_task_project_binding(
                     task, repository, schema=schema, project_manifests=manifests,
-                    require_active=not (preactivation_release or preactivation_investigation),
+                    require_active=not preactivation_release,
                 )
             except IntakeError as exc:
                 raise IssueLeaseCommandError("Task project binding failed trusted validation.") from exc

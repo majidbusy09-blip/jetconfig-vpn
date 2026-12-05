@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -195,6 +196,10 @@ class RealJetVpnSessionDeliveryIntegrationTests(unittest.TestCase):
     def test_real_task_session_and_persistence_push_canonical_state(self):
         with tempfile.TemporaryDirectory() as tmp:
             fixture = create_fixture(Path(tmp))
+            central_src = str(fixture["central_code"] / "src")
+            if central_src not in sys.path:
+                sys.path.insert(0, central_src)
+            from jet_ai_control_plane.audit_store import ProjectAuditStore
             result = prepare_and_persist_session(
                 project_root=fixture["project"], state_root=fixture["state"],
                 central_code_root=fixture["central_code"], event=fixture["event"],
@@ -219,6 +224,34 @@ class RealJetVpnSessionDeliveryIntegrationTests(unittest.TestCase):
             self.assertEqual(persisted["queue_status"], "in_progress")
             self.assertEqual(persisted["session"]["latest_handoff_ref"], result["handoff_ref"])
             self.assertEqual(persisted["session"]["latest_audit_ref"], result["audit_ref"])
+            self.assertEqual(persisted["session"]["status"], "workspace_prepared")
+            namespace = (
+                "docs/generated/projects/" + PROJECT_ID + "/" + REPOSITORY_ID + "/"
+                + fixture["binding"]["manifest_sha256"] + "/" + fixture["base_sha"]
+                + "/handoffs/" + fixture["task"]["task_id"] + "/"
+            )
+            handoff_digest = result["handoff_ref"].removeprefix("handoff:sha256:")
+            audit_digest = result["audit_ref"].removeprefix("handoff:sha256:")
+            tracked = set(git(fixture["bare"], "ls-tree", "-r", "--name-only", commit).splitlines())
+            self.assertIn(namespace + handoff_digest + ".json", tracked)
+            self.assertIn(namespace + audit_digest + ".json", tracked)
+            handoff_record = json.loads(git(fixture["bare"], "show", commit + ":" + namespace + handoff_digest + ".json"))
+            audit_record = json.loads(git(fixture["bare"], "show", commit + ":" + namespace + audit_digest + ".json"))
+            self.assertEqual(handoff_record["record_type"], "task_handoff")
+            self.assertEqual(handoff_record["payload"]["latest_audit_ref"], result["audit_ref"])
+            self.assertEqual(audit_record["record_type"], "audit_event")
+            self.assertEqual(audit_record["payload"]["event"]["event_type"], "workspace_prepared")
+            self.assertEqual(audit_record["payload"]["event"]["source_sha"], fixture["base_sha"])
+            audit_store = ProjectAuditStore(
+                fixture["state"], project_binding=fixture["binding"],
+                task_id=fixture["task"]["task_id"], source_revision=fixture["base_sha"],
+            )
+            audit_events = audit_store.load_chain(result["audit_ref"])
+            self.assertEqual(
+                [event["event_type"] for event in audit_events],
+                ["task_intake", "lease_claimed", "context_built", "workspace_prepared"],
+            )
+            self.assertEqual(audit_events[-1]["sequence"], 4)
 
     def test_remote_race_refuses_push_and_preserves_verified_bundle(self):
         from jet_ai_control_plane.session_state_persistence import persist_task_session_state

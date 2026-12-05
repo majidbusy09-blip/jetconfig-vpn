@@ -34,8 +34,10 @@ jobs:
         with:
           repository: majidbusy09-blip/project-control-plane
           ref: c3458f08caf90e832cee0b92fb08c9d176111fbe
+          token: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}
           path: .jet-ai/central
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5

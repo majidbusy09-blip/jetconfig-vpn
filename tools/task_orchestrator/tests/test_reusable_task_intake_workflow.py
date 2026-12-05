@@ -27,6 +27,10 @@ class ReusableTaskIntakeWorkflowTests(unittest.TestCase):
         self.assertNotIn("contents: write", workflow)
         self.assertNotIn("issues: write", workflow)
 
+
+    def test_legacy_repository_dispatch_receiver_is_retired(self):
+        self.assertFalse((ROOT / ".github/workflows/central-task-inbox.yml").exists())
+
     def test_issue_entry_point_passes_only_the_required_central_secret(self):
         workflow = (ROOT / ".github/workflows/agent-task-intake.yml").read_text(encoding="utf-8")
         self.assertIn("uses: ./.github/workflows/agent-task-intake-reusable.yml", workflow)
@@ -42,7 +46,6 @@ class ReusableTaskIntakeWorkflowTests(unittest.TestCase):
             ".github/workflows/agent-pr-guard.yml",
             ".github/workflows/agent-task-pr-revalidation.yml",
             ".github/workflows/project-memory-audit.yml",
-            ".github/workflows/central-task-inbox.yml",
         )
         for relative in workflows:
             with self.subTest(workflow=relative):

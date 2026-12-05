@@ -12,10 +12,10 @@ permissions:
 
 jobs:
   ingest:
-    uses: majidbusy09-blip/project-control-plane/.github/workflows/task-intake-reusable.yml@e5494cdad0c3f5b0c8735d5732ebcf22c24adb86
+    uses: majidbusy09-blip/project-control-plane/.github/workflows/task-intake-reusable.yml@6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc
     with:
       event_json: ${{ toJSON(github.event) }}
-      central_ref: e5494cdad0c3f5b0c8735d5732ebcf22c24adb86
+      central_ref: 6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc
       persist: true
     secrets:
       JET_AI_CONTROL_PLANE_WRITE_TOKEN: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}

@@ -7,8 +7,8 @@ ROOT = Path(__file__).resolve().parents[3]
 LEASE_WORKFLOW = ROOT / ".github/workflows/agent-lease-commands.yml"
 ORCHESTRATOR_WORKFLOW = ROOT / ".github/workflows/task-orchestrator.yml"
 INTAKE_WORKFLOW = ROOT / ".github/workflows/agent-task-intake-reusable.yml"
-CENTRAL_SESSION_SHA = "d5e7dd6511f15ce577f261d01675731728b44ad7"
-CENTRAL_INTAKE_SHA = "e5494cdad0c3f5b0c8735d5732ebcf22c24adb86"
+CENTRAL_SESSION_SHA = "6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc"
+CENTRAL_INTAKE_SHA = "6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc"
 CENTRAL_WORKFLOW = (
     "majidbusy09-blip/project-control-plane/.github/workflows/"
     "session-delivery-reusable.yml@" + CENTRAL_SESSION_SHA

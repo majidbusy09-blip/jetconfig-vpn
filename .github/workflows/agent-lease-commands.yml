@@ -41,7 +41,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: majidbusy09-blip/project-control-plane
-          ref: d5e7dd6511f15ce577f261d01675731728b44ad7
+          ref: 6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc
           token: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}
           path: central-code
           fetch-depth: 1
@@ -188,9 +188,9 @@ jobs:
   deliver-session:
     needs: lease-command
     if: needs['lease-command'].outputs.session_artifact_name != ''
-    uses: majidbusy09-blip/project-control-plane/.github/workflows/session-delivery-reusable.yml@d5e7dd6511f15ce577f261d01675731728b44ad7
+    uses: majidbusy09-blip/project-control-plane/.github/workflows/session-delivery-reusable.yml@6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc
     with:
-      central_ref: d5e7dd6511f15ce577f261d01675731728b44ad7
+      central_ref: 6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc
       session_artifact_name: ${{ needs['lease-command'].outputs.session_artifact_name }}
     secrets:
       JET_AI_CONTROL_PLANE_WRITE_TOKEN: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}

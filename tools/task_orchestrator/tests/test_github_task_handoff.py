@@ -183,7 +183,7 @@ class TaskHandoffTests(unittest.TestCase):
         self.assertEqual(result["lease"]["base_sha"], BASE)
 
 
-    def test_builds_registered_low_risk_investigation_handoff_without_activation(self):
+    def test_registered_project_cannot_create_handoff_before_activation(self):
         registered = copy.deepcopy(ACTIVE_MANIFEST)
         registered["lifecycle"] = "registered"
         with patch(
@@ -192,27 +192,9 @@ class TaskHandoffTests(unittest.TestCase):
         ), patch(
             "tools.task_orchestrator.github_task_handoff.load_pinned_project_configuration",
             return_value=v2_project_config(registered),
-        ):
-            result = build_task_handoff(
-                v2_event(manifest_value=registered, capability="investigation"),
-                v2_lease_result(manifest_value=registered),
-                run_id=12345, run_attempt=1, now="2029-12-31T23:00:00Z",
-            )
-        self.assertEqual(result["handoff_schema"], 3)
-        self.assertEqual(result["task"]["capability"], "investigation")
-        self.assertEqual(result["project_binding"]["project_id"], registered["project_id"])
-        self.assertFalse(result["execution"]["agent_dispatched"])
-        self.assertFalse(result["execution"]["model_called"])
-
-        with patch(
-            "tools.task_orchestrator.github_issue_lease_command.load_pinned_project_configuration",
-            return_value=v2_project_config(registered),
-        ), patch(
-            "tools.task_orchestrator.github_task_handoff.load_pinned_project_configuration",
-            return_value=v2_project_config(registered),
         ), self.assertRaises(TaskHandoffError):
             build_task_handoff(
-                v2_event(manifest_value=registered, capability="documentation"),
+                v2_event(manifest_value=registered, capability="investigation"),
                 v2_lease_result(manifest_value=registered),
                 run_id=12345, run_attempt=1, now="2029-12-31T23:00:00Z",
             )

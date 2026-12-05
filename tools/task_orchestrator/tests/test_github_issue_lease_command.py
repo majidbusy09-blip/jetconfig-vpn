@@ -132,7 +132,7 @@ class IssueLeaseCommandTests(unittest.TestCase):
         release.assert_called_once()
         self.assertEqual(result["operation"], "release")
 
-    def test_registered_v2_project_allows_only_low_risk_investigation_lease(self):
+    def test_registered_v2_project_blocks_new_leases_but_allows_release(self):
         from pathlib import Path
         from tools.task_orchestrator.project_registry import manifest_digest
         root = Path(__file__).resolve().parents[3]
@@ -174,16 +174,14 @@ class IssueLeaseCommandTests(unittest.TestCase):
             "tools.task_orchestrator.github_issue_lease_command.load_pinned_project_configuration",
             return_value=(schema, [manifest]),
         ):
-            request = build_issue_lease_request(make_event("investigation", "low"))
-            self.assertEqual(request["project_binding"], binding)
+            for capability, risk in (("investigation", "low"), ("documentation", "low"),
+                                     ("investigation", "medium"), ("implementation", "low")):
+                with self.subTest(capability=capability, risk=risk), self.assertRaises(IssueLeaseCommandError):
+                    build_issue_lease_request(make_event(capability, risk))
             release_request = build_issue_lease_request(
                 make_event("documentation", "low", operation="release")
             )
             self.assertEqual(release_request["command"]["operation"], "release")
-            for capability, risk in (("documentation", "low"), ("investigation", "medium"),
-                                     ("implementation", "low")):
-                with self.subTest(capability=capability, risk=risk), self.assertRaises(IssueLeaseCommandError):
-                    build_issue_lease_request(make_event(capability, risk))
 
     def test_v2_issue_lease_request_and_execution_preserve_project_binding(self):
         from pathlib import Path

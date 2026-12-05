@@ -20,4 +20,5 @@ jobs:
     permissions:
       contents: read
       issues: read
-    secrets: inherit
+    secrets:
+      JET_AI_CONTROL_PLANE_WRITE_TOKEN: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}

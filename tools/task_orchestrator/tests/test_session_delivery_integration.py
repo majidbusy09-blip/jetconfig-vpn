@@ -99,6 +99,7 @@ def create_fixture(root: Path) -> dict:
     project.mkdir()
     state.mkdir()
     schema, manifests, manifest, binding = copy_active_central_config(central_source, central_code)
+    shutil.copytree(central_source / "src", central_code / "src")
     copy_active_central_config(central_source, state)
 
     for relative in manifest["memory"]["required_documents"]:

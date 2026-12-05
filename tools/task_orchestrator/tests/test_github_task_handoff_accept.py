@@ -235,20 +235,19 @@ class HandoffAcceptanceTests(unittest.TestCase):
                 )
 
 
-    def test_accepts_registered_low_risk_investigation_handoff_without_activating_project(self):
+    def test_registered_project_handoff_is_rejected_before_activation(self):
         registered = copy.deepcopy(ACTIVE_MANIFEST)
         registered["lifecycle"] = "registered"
         handoff, lease_record = v2_handoff(
             manifest_value=registered, capability="investigation"
         )
-        task = validate_handoff_for_acceptance(
-            handoff, v2_current_issue(manifest_value=registered, capability="investigation"),
-            lease_record, LOCK_COMMIT,
-            repository=REPOSITORY, repository_metadata=REPOSITORY_METADATA,
-            project_schema=PROJECT_SCHEMA, project_manifests=[registered], now=NOW,
-        )
-        self.assertEqual(task["capability"], "investigation")
-        self.assertEqual(handoff["project_binding"]["project_id"], registered["project_id"])
+        with self.assertRaises(HandoffAcceptanceError):
+            validate_handoff_for_acceptance(
+                handoff, v2_current_issue(manifest_value=registered, capability="investigation"),
+                lease_record, LOCK_COMMIT,
+                repository=REPOSITORY, repository_metadata=REPOSITORY_METADATA,
+                project_schema=PROJECT_SCHEMA, project_manifests=[registered], now=NOW,
+            )
 
     def test_accepts_v2_project_binding_and_persists_it_with_pinned_base_sha(self):
         handoff, lease_record = v2_handoff()

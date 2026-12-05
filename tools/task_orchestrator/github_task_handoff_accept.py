@@ -138,13 +138,10 @@ def validate_handoff_for_acceptance(
         if not isinstance(project_schema, dict) or not isinstance(project_manifests, list):
             raise HandoffAcceptanceError("Trusted project manifest configuration is unavailable.")
         try:
-            preactivation_investigation = (
-                task.get("capability") == "investigation" and task.get("risk") == "low"
-            )
             expected_binding = validate_task_project_binding(
                 task, repository_metadata, schema=project_schema,
                 project_manifests=project_manifests,
-                require_active=not preactivation_investigation,
+                require_active=True,
             )
         except IntakeError as exc:
             raise HandoffAcceptanceError("Current project binding failed trusted validation.") from exc

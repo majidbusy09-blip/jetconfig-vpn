@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 LEASE_WORKFLOW = ROOT / ".github/workflows/agent-lease-commands.yml"
 ORCHESTRATOR_WORKFLOW = ROOT / ".github/workflows/task-orchestrator.yml"
+INTAKE_WORKFLOW = ROOT / ".github/workflows/agent-task-intake-reusable.yml"
 CENTRAL_SHA = "e5494cdad0c3f5b0c8735d5732ebcf22c24adb86"
 CENTRAL_WORKFLOW = (
     "majidbusy09-blip/project-control-plane/.github/workflows/"
@@ -30,6 +31,20 @@ class CentralSessionDeliveryCallTests(unittest.TestCase):
         self.assertNotIn("python -m tools.task_orchestrator.session_delivery", workflow)
         self.assertIn('json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\\n"', workflow)
         self.assertIn('output.write("artifact_name=" + os.environ["ARTIFACT_NAME"] + "\\n")', workflow)
+
+
+    def test_task_intake_delegates_to_the_pinned_central_workflow(self):
+        workflow = INTAKE_WORKFLOW.read_text(encoding="utf-8")
+        central_intake = (
+            "majidbusy09-blip/project-control-plane/.github/workflows/"
+            "task-intake-reusable.yml@" + CENTRAL_SHA
+        )
+        self.assertIn("uses: " + central_intake, workflow)
+        self.assertIn("event_json: ${{ toJSON(github.event) }}", workflow)
+        self.assertIn("central_ref: " + CENTRAL_SHA, workflow)
+        self.assertIn("persist: true", workflow)
+        self.assertNotIn("git merge", workflow)
+        self.assertNotIn("git rebase", workflow)
 
     def test_ci_uses_the_same_immutable_central_code_pin(self):
         workflow = ORCHESTRATOR_WORKFLOW.read_text(encoding="utf-8")

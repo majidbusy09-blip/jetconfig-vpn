@@ -21,10 +21,21 @@ jobs:
   python-tests:
     name: Context builder and orchestrator tests
     runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: ${{ github.workspace }}/.jet-ai/central/src
+      JET_AI_CENTRAL_ROOT: ${{ github.workspace }}/.jet-ai/central
     timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Checkout pinned central control-plane source
+        uses: actions/checkout@v4
+        with:
+          repository: majidbusy09-blip/project-control-plane
+          ref: c3458f08caf90e832cee0b92fb08c9d176111fbe
+          path: .jet-ai/central
+          fetch-depth: 1
 
       - name: Set up Python
         uses: actions/setup-python@v5

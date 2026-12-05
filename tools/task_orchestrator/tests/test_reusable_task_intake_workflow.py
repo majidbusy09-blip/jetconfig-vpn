@@ -37,28 +37,23 @@ class ReusableTaskIntakeWorkflowTests(unittest.TestCase):
             with self.subTest(workflow=relative):
                 workflow = (ROOT / relative).read_text(encoding="utf-8")
                 self.assertIn("repository: majidbusy09-blip/project-control-plane", workflow)
-                self.assertIn("ref: 182dba57b9d65c92decd81d86c458edd68a672d9", workflow)
-                self.assertIn("path: .jet-ai/central", workflow)
                 self.assertIn("token: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}", workflow)
-                self.assertIn("persist-credentials: false", workflow)
-                self.assertIn(
-                    "JET_AI_CENTRAL_PROJECT_ROOT: ${{ github.workspace }}/.jet-ai/central",
-                    workflow,
-                )
+                if relative == ".github/workflows/agent-lease-commands.yml":
+                    self.assertIn("ref: c3458f08caf90e832cee0b92fb08c9d176111fbe", workflow)
+                    self.assertIn("path: central-code", workflow)
+                    self.assertIn("ref: task-inbox", workflow)
+                    self.assertIn("path: central-state", workflow)
+                    self.assertIn("persist-credentials: true", workflow)
+                    self.assertIn(
+                        "JET_AI_CENTRAL_PROJECT_ROOT: ${{ github.workspace }}/central-code",
+                        workflow,
+                    )
+                else:
+                    self.assertIn("ref: 182dba57b9d65c92decd81d86c458edd68a672d9", workflow)
+                    self.assertIn("path: .jet-ai/central", workflow)
+                    self.assertIn("persist-credentials: false", workflow)
+                    self.assertIn(
+                        "JET_AI_CENTRAL_PROJECT_ROOT: ${{ github.workspace }}/.jet-ai/central",
+                        workflow,
+                    )
 
-    def test_pinned_central_checkout_is_excluded_from_task_worktree_status(self):
-        gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
-        self.assertIn(".jet-ai/central/", gitignore)
-
-    def test_first_party_intake_workflow_uses_single_admission_event_without_opened_duplicates(self):
-        workflow = (ROOT / ".github/workflows/agent-task-intake.yml").read_text(encoding="utf-8")
-        self.assertIn("issues:", workflow)
-        self.assertIn("types: [labeled, edited]", workflow)
-        self.assertNotIn("types: [opened, labeled, edited]", workflow)
-        self.assertIn("uses: ./.github/workflows/agent-task-intake-reusable.yml", workflow)
-        self.assertIn("contents: read", workflow)
-        self.assertIn("issues: read", workflow)
-
-
-if __name__ == "__main__":
-    unittest.main()

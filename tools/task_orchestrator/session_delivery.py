@@ -194,7 +194,9 @@ def prepare_and_persist_session(
     from jet_ai_control_plane.handoff_contract import validate_schema3_handoff
     from jet_ai_control_plane.project_namespace import validate_project_binding
     from jet_ai_control_plane.project_registry import manifest_digest
-    from jet_ai_control_plane.session_state_persistence import (\n        SessionPersistenceError, persist_task_session_state,\n    )
+    from jet_ai_control_plane.session_state_persistence import (
+        SessionPersistenceError, persist_task_session_state,
+    )
     from jet_ai_control_plane.task_session import prepare_human_task_session
     if project == state or project in state.parents or state in project.parents:
         raise JetVpnSessionDeliveryError("Project and central state checkouts must be separate trees.")

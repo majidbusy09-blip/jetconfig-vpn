@@ -12,6 +12,7 @@ import argparse
 import fnmatch
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -193,7 +194,7 @@ def prepare_and_persist_session(
     from jet_ai_control_plane.handoff_contract import validate_schema3_handoff
     from jet_ai_control_plane.project_namespace import validate_project_binding
     from jet_ai_control_plane.project_registry import manifest_digest
-    from jet_ai_control_plane.session_state_persistence import persist_task_session_state
+    from jet_ai_control_plane.session_state_persistence import (\n        SessionPersistenceError, persist_task_session_state,\n    )
     from jet_ai_control_plane.task_session import prepare_human_task_session
     if project == state or project in state.parents or state in project.parents:
         raise JetVpnSessionDeliveryError("Project and central state checkouts must be separate trees.")
@@ -237,8 +238,17 @@ def prepare_and_persist_session(
     if not isinstance(repo_metadata, dict) or repo_metadata.get("full_name") != REPOSITORY_FULL_NAME:
         raise JetVpnSessionDeliveryError("Workflow event has no trusted JET VPN repository metadata.")
 
-    schema, manifests = load_project_configuration(state)
-    code_schema, code_manifests = load_project_configuration(code_root)
+    configured_root = os.environ.get("JET_AI_CENTRAL_PROJECT_ROOT")
+    try:
+        os.environ.pop("JET_AI_CENTRAL_PROJECT_ROOT", None)
+        schema, manifests = load_project_configuration(state)
+        os.environ["JET_AI_CENTRAL_PROJECT_ROOT"] = str(code_root)
+        code_schema, code_manifests = load_project_configuration(code_root)
+    finally:
+        if configured_root is None:
+            os.environ.pop("JET_AI_CENTRAL_PROJECT_ROOT", None)
+        else:
+            os.environ["JET_AI_CENTRAL_PROJECT_ROOT"] = configured_root
     state_digests = {item.get("project_id"): manifest_digest(item) for item in manifests}
     code_digests = {item.get("project_id"): manifest_digest(item) for item in code_manifests}
     if schema != code_schema or state_digests != code_digests:

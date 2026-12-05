@@ -2,116 +2,20 @@ name: JET AI - Reusable Central Task Intake
 
 on:
   workflow_call:
+    secrets:
+      JET_AI_CONTROL_PLANE_WRITE_TOKEN:
+        required: true
 
 permissions:
   contents: read
   issues: read
 
 jobs:
-  validate-and-ingest:
-    if: >-
-      github.event.issue.pull_request == null &&
-      github.event.issue.state == 'open' &&
-      contains(github.event.issue.labels.*.name, 'agent-task')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout the pinned central control-plane
-        uses: actions/checkout@v4
-        with:
-          repository: majidbusy09-blip/project-control-plane
-          ref: 182dba57b9d65c92decd81d86c458edd68a672d9
-          token: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}
-          path: .jet-ai/central
-          fetch-depth: 0
-          persist-credentials: true
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Materialize trusted GitHub Issues event
-        working-directory: .jet-ai/central
-        env:
-          EVENT_FILE: ${{ runner.temp }}/event.json
-          REPOSITORY_FILE: ${{ runner.temp }}/repository.json
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import json, os
-          from pathlib import Path
-          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-          if not isinstance(event, dict) or not isinstance(event.get("repository"), dict):
-              raise SystemExit("GitHub Issues event or repository metadata is missing.")
-          Path(os.environ["EVENT_FILE"]).write_text(json.dumps(event, ensure_ascii=False), encoding="utf-8")
-          Path(os.environ["REPOSITORY_FILE"]).write_text(
-              json.dumps(event["repository"], ensure_ascii=False), encoding="utf-8"
-          )
-          PY
-
-      - name: Validate Issue against the central project registry
-        working-directory: .jet-ai/central
-        env:
-          PYTHONPATH: src
-          EVENT_FILE: ${{ runner.temp }}/event.json
-          TASK_FILE: ${{ runner.temp }}/task.json
-        run: |
-          set -euo pipefail
-          python -m jet_ai_control_plane.github_issue_intake \
-            --event-file "$EVENT_FILE" \
-            --output "$TASK_FILE"
-
-      - name: Upload validated intake artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: jet-ai-task-${{ github.repository_id }}-${{ github.run_id }}
-          path: ${{ runner.temp }}/task.json
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Prepare central inbox branch
-        working-directory: .jet-ai/central
-        env:
-          CENTRAL_REF: 182dba57b9d65c92decd81d86c458edd68a672d9
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch origin main:refs/remotes/origin/main
-          if git ls-remote --exit-code --heads origin task-inbox >/dev/null 2>&1; then
-            git fetch origin task-inbox:refs/remotes/origin/task-inbox
-            git checkout -B task-inbox origin/task-inbox
-            git merge --no-edit origin/main
-            git merge --no-edit "$CENTRAL_REF"
-          else
-            git checkout -B task-inbox "$CENTRAL_REF"
-          fi
-
-      - name: Persist task without activating or executing it
-        working-directory: .jet-ai/central
-        env:
-          PYTHONPATH: src
-          TASK_FILE: ${{ runner.temp }}/task.json
-          REPOSITORY_FILE: ${{ runner.temp }}/repository.json
-        run: |
-          set -euo pipefail
-          python -m jet_ai_control_plane.github_task_inbox \
-            --artifact "$TASK_FILE" \
-            --repository-metadata "$REPOSITORY_FILE"
-          git add .agent/inbox
-          if git diff --cached --quiet; then
-            echo "The identical task is already in the central inbox."
-            exit 0
-          fi
-          git commit -m "inbox: ingest task from ${{ github.repository }}"
-          for attempt in 1 2 3; do
-            if git push origin HEAD:refs/heads/task-inbox; then
-              exit 0
-            fi
-            echo "Central inbox changed concurrently; rebasing and retrying (attempt $attempt)."
-            git fetch origin task-inbox:refs/remotes/origin/task-inbox
-            git rebase origin/task-inbox
-          done
-          echo "Unable to persist central inbox after three attempts." >&2
-          exit 1
+  ingest:
+    uses: majidbusy09-blip/project-control-plane/.github/workflows/task-intake-reusable.yml@e5494cdad0c3f5b0c8735d5732ebcf22c24adb86
+    with:
+      event_json: ${{ toJSON(github.event) }}
+      central_ref: e5494cdad0c3f5b0c8735d5732ebcf22c24adb86
+      persist: true
+    secrets:
+      JET_AI_CONTROL_PLANE_WRITE_TOKEN: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}

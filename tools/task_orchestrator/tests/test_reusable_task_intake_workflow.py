@@ -3,7 +3,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
-CENTRAL_SHA = "e5494cdad0c3f5b0c8735d5732ebcf22c24adb86"
+CENTRAL_INTAKE_SHA = "e5494cdad0c3f5b0c8735d5732ebcf22c24adb86"
+CENTRAL_SESSION_SHA = "d5e7dd6511f15ce577f261d01675731728b44ad7"
 
 
 class ReusableTaskIntakeWorkflowTests(unittest.TestCase):
@@ -11,10 +12,10 @@ class ReusableTaskIntakeWorkflowTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/agent-task-intake-reusable.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_call:", workflow)
         self.assertIn(
-            "uses: majidbusy09-blip/project-control-plane/.github/workflows/task-intake-reusable.yml@" + CENTRAL_SHA,
+            "uses: majidbusy09-blip/project-control-plane/.github/workflows/task-intake-reusable.yml@" + CENTRAL_INTAKE_SHA,
             workflow,
         )
-        self.assertIn("central_ref: " + CENTRAL_SHA, workflow)
+        self.assertIn("central_ref: " + CENTRAL_INTAKE_SHA, workflow)
         self.assertIn("event_json: ${{ toJSON(github.event) }}", workflow)
         self.assertIn("persist: true", workflow)
         self.assertIn("JET_AI_CONTROL_PLANE_WRITE_TOKEN:", workflow)
@@ -49,10 +50,10 @@ class ReusableTaskIntakeWorkflowTests(unittest.TestCase):
                 self.assertIn("repository: majidbusy09-blip/project-control-plane", workflow)
                 self.assertIn("token: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}", workflow)
                 if relative == ".github/workflows/agent-lease-commands.yml":
-                    self.assertIn("ref: " + CENTRAL_SHA, workflow)
+                    self.assertIn("ref: " + CENTRAL_SESSION_SHA, workflow)
                     self.assertIn("path: central-code", workflow)
                     self.assertIn("persist-credentials: false", workflow)
-                    self.assertIn("uses: majidbusy09-blip/project-control-plane/.github/workflows/session-delivery-reusable.yml@" + CENTRAL_SHA, workflow)
+                    self.assertIn("uses: majidbusy09-blip/project-control-plane/.github/workflows/session-delivery-reusable.yml@" + CENTRAL_SESSION_SHA, workflow)
                     self.assertNotIn("path: central-state", workflow)
                     self.assertNotIn("python -m tools.task_orchestrator.session_delivery", workflow)
                     self.assertIn(

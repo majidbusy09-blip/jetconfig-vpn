@@ -12,12 +12,12 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from jet_ai_control_plane.audit_store import ProjectAuditStore
 from tools.task_orchestrator.session_delivery import prepare_and_persist_session
 
 REPOSITORY_ID = "1349356614"
@@ -196,6 +196,10 @@ class RealJetVpnSessionDeliveryIntegrationTests(unittest.TestCase):
     def test_real_task_session_and_persistence_push_canonical_state(self):
         with tempfile.TemporaryDirectory() as tmp:
             fixture = create_fixture(Path(tmp))
+            central_src = str(fixture["central_code"] / "src")
+            if central_src not in sys.path:
+                sys.path.insert(0, central_src)
+            from jet_ai_control_plane.audit_store import ProjectAuditStore
             result = prepare_and_persist_session(
                 project_root=fixture["project"], state_root=fixture["state"],
                 central_code_root=fixture["central_code"], event=fixture["event"],

@@ -14,20 +14,10 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
-from jet_ai_control_plane.github_issue_intake import load_project_configuration
-from jet_ai_control_plane.handoff_contract import validate_schema3_handoff
-from jet_ai_control_plane.project_namespace import validate_project_binding
-from jet_ai_control_plane.project_registry import manifest_digest
-from jet_ai_control_plane.session_state_persistence import (
-    SessionPersistenceError, persist_task_session_state,
-)
-from jet_ai_control_plane.task_session import (
-    TaskSessionError, prepare_human_task_session,
-)
 
 PROJECT_ID = "jet-vpn"
 REPOSITORY_ID = "1349356614"
@@ -195,6 +185,16 @@ def prepare_and_persist_session(
     code_root = Path(central_code_root)
     if code_root.is_symlink() or not code_root.is_dir():
         raise JetVpnSessionDeliveryError("Pinned central code checkout is missing or unsafe.")
+    central_src = code_root / "src"
+    if central_src.is_symlink() or not central_src.is_dir():
+        raise JetVpnSessionDeliveryError("Pinned central source package is missing or unsafe.")
+    sys.path.insert(0, str(central_src))
+    from jet_ai_control_plane.github_issue_intake import load_project_configuration
+    from jet_ai_control_plane.handoff_contract import validate_schema3_handoff
+    from jet_ai_control_plane.project_namespace import validate_project_binding
+    from jet_ai_control_plane.project_registry import manifest_digest
+    from jet_ai_control_plane.session_state_persistence import persist_task_session_state
+    from jet_ai_control_plane.task_session import prepare_human_task_session
     if project == state or project in state.parents or state in project.parents:
         raise JetVpnSessionDeliveryError("Project and central state checkouts must be separate trees.")
     if _git(state, "branch", "--show-current") != "task-inbox":
@@ -344,8 +344,7 @@ def main(argv: list[str] | None = None) -> int:
         temporary = target.with_suffix(target.suffix + ".tmp")
         temporary.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         temporary.replace(target)
-    except (OSError, UnicodeError, json.JSONDecodeError, JetVpnSessionDeliveryError,
-            TaskSessionError, SessionPersistenceError) as exc:
+    except (OSError, UnicodeError, json.JSONDecodeError, JetVpnSessionDeliveryError, ValueError) as exc:
         parser.error(str(exc))
     print("JET VPN session delivery status: " + result["status"] + ".")
     return 0

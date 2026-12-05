@@ -168,8 +168,8 @@ jobs:
             if (process.env.SESSION_ARTIFACT_NAME) {
               lines.push(
                 '',
-                '**Session delivery handed to the central reusable workflow.**',
-                'The central workflow independently revalidates the live Issue, comment, lease ref, project manifest, and exact base before preparing the human session.',
+                '**Session input artifact prepared for the central reusable workflow.**',
+                'The next job invokes the central workflow, which independently revalidates the live Issue, comment, lease ref, project manifest, and exact base before preparing the human session.',
                 'Session input artifact: `' + process.env.SESSION_ARTIFACT_NAME + '`',
                 'Inspect the central delivery job in this run: https://github.com/' +
                   context.repo.owner + '/' + context.repo.repo + '/actions/runs/' + context.runId

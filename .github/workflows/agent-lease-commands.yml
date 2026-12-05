@@ -8,11 +8,16 @@ permissions:
   contents: write
   issues: write
 
+concurrency:
+  group: jet-vpn-lease-${{ github.repository_id }}-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
 jobs:
   lease-command:
     env:
       PYTHONDONTWRITEBYTECODE: "1"
-      JET_AI_CENTRAL_PROJECT_ROOT: ${{ github.workspace }}/.jet-ai/central
+      PYTHONPATH: ${{ github.workspace }}/project:${{ github.workspace }}/central-code/src
+      JET_AI_CENTRAL_PROJECT_ROOT: ${{ github.workspace }}/central-code
     if: >-
       github.event.issue.pull_request == null &&
       github.event.issue.state == 'open' &&
@@ -20,36 +25,47 @@ jobs:
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
       startsWith(github.event.comment.body, '/jet-agent ')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-      - name: Checkout trusted default branch
+      - name: Checkout trusted JET VPN default branch
         uses: actions/checkout@v4
         with:
           ref: main
+          path: project
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Checkout pinned central project registry
+      - name: Checkout pinned central project registry and session contract
         uses: actions/checkout@v4
         with:
           repository: majidbusy09-blip/project-control-plane
-          ref: 182dba57b9d65c92decd81d86c458edd68a672d9
+          ref: c3458f08caf90e832cee0b92fb08c9d176111fbe
           token: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}
-          path: .jet-ai/central
+          path: central-code
           fetch-depth: 1
           persist-credentials: false
+
+      - name: Checkout central task-inbox state branch
+        uses: actions/checkout@v4
+        with:
+          repository: majidbusy09-blip/project-control-plane
+          ref: task-inbox
+          token: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}
+          path: central-state
+          fetch-depth: 0
+          persist-credentials: true
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Validate and execute the fixed lease command
+      - name: Validate lifecycle and execute the fixed lease command
         id: lease
+        working-directory: project
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          JET_AI_CENTRAL_PROJECT_ROOT: ${{ github.workspace }}/.jet-ai/central
         run: >-
           python -m tools.task_orchestrator.github_issue_lease_command
           --event-file "$GITHUB_EVENT_PATH"
@@ -61,6 +77,10 @@ jobs:
           success() &&
           (startsWith(github.event.comment.body, '/jet-agent claim ') ||
            startsWith(github.event.comment.body, '/jet-agent renew '))
+        working-directory: project
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >-
           python -m tools.task_orchestrator.github_task_handoff
           --event-file "$GITHUB_EVENT_PATH"
@@ -82,48 +102,87 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Prepare local agent input envelope
-        id: accept_handoff
-        if: >-
-          success() &&
-          (startsWith(github.event.comment.body, '/jet-agent claim ') ||
-           startsWith(github.event.comment.body, '/jet-agent renew '))
-        env:
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: >-
-          python -m tools.task_orchestrator.github_task_handoff_accept
-          --handoff-file "$RUNNER_TEMP/task-handoff.json"
-          --create-branch
+      - name: Assemble canonical session-delivery input
+        id: assemble_session
+        if: steps.build_handoff.outcome == 'success'
+        working-directory: project
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          lease = json.loads(Path(os.environ["RUNNER_TEMP"] + "/lease-result.json").read_text(encoding="utf-8"))
+          handoff = json.loads(Path(os.environ["RUNNER_TEMP"] + "/task-handoff.json").read_text(encoding="utf-8"))
+          if lease.get("operation") not in {"claim", "renew"}:
+              raise SystemExit("Only claim/renew results may create a session input.")
+          payload = {
+              "status": "verified",
+              "operation": lease["operation"],
+              "task_id": lease["task_id"],
+              "issue_number": lease["issue_number"],
+              "result": lease["result"],
+              "handoff": handoff,
+          }
+          target = Path(os.environ["RUNNER_TEMP"]) / "session-delivery-input.json"
+          target.write_text(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+          PY
 
-      - name: Upload prepared local agent input
-        id: upload_agent_input
-        if: >-
-          success() &&
-          (startsWith(github.event.comment.body, '/jet-agent claim ') ||
-           startsWith(github.event.comment.body, '/jet-agent renew '))
+      - name: Prepare human task workspace and persist central session state
+        id: session
+        if: steps.assemble_session.outcome == 'success'
+        working-directory: project
+        run: >-
+          python -m tools.task_orchestrator.session_delivery
+          --project-root "$GITHUB_WORKSPACE/project"
+          --state-root "$GITHUB_WORKSPACE/central-state"
+          --central-code-root "$GITHUB_WORKSPACE/central-code"
+          --event-file "$GITHUB_EVENT_PATH"
+          --lease-artifact "$RUNNER_TEMP/session-delivery-input.json"
+          --output "$RUNNER_TEMP/jet-vpn-session.json"
+          --run-id "$GITHUB_RUN_ID"
+          --run-attempt "$GITHUB_RUN_ATTEMPT"
+          --recovery-bundle "$RUNNER_TEMP/jet-vpn-state-recovery.bundle"
+
+      - name: Upload human-session result and context
+        if: steps.session.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: jet-agent-input-${{ github.event.issue.number }}-${{ github.run_id }}
-          path: .agent/tasks/**/agent_input.json
-          include-hidden-files: true
+          name: jet-vpn-session-${{ github.event.issue.number }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/jet-vpn-session.json
           if-no-files-found: error
           retention-days: 14
 
-      - name: Report the verified lease result on the Issue
+      - name: Upload unpushed central state recovery bundle
+        if: steps.session.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jet-vpn-state-recovery-${{ github.event.issue.number }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/jet-vpn-state-recovery.bundle
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload lease result
+        if: always() && steps.lease.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jet-vpn-lease-${{ github.event.issue.number }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/lease-result.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Report lease and session status on the Issue
         if: always() && steps.lease.outcome == 'success'
         uses: actions/github-script@v7
         env:
           RESULT_FILE: ${{ runner.temp }}/lease-result.json
-          HANDOFF_BUILD_OUTCOME: ${{ steps.build_handoff.outcome }}
-          HANDOFF_UPLOAD_OUTCOME: ${{ steps.upload_handoff.outcome }}
-          ACCEPT_HANDOFF_OUTCOME: ${{ steps.accept_handoff.outcome }}
-          AGENT_INPUT_UPLOAD_OUTCOME: ${{ steps.upload_agent_input.outcome }}
+          SESSION_FILE: ${{ runner.temp }}/jet-vpn-session.json
+          SESSION_OUTCOME: ${{ steps.session.outcome }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const fs = require('fs');
             const payload = JSON.parse(fs.readFileSync(process.env.RESULT_FILE, 'utf8'));
+            const session = fs.existsSync(process.env.SESSION_FILE)
+              ? JSON.parse(fs.readFileSync(process.env.SESSION_FILE, 'utf8')) : null;
             const result = payload.result;
             const lines = [
               '**JET VPN lease ' + payload.operation + ': verified**',
@@ -132,53 +191,42 @@ jobs:
               'Claim ID: `' + result.claim_id + '`',
               'Status: `' + result.status + '`',
               'Lock branch: `' + result.lock_branch + '`',
-              'Lock commit: `' + result.lock_commit + '`',
+              'Lock commit: `' + result.lock_commit + '`'
             ];
             if (result.base_sha) lines.push('Pinned base SHA: `' + result.base_sha + '`');
             if (result.expires_at) lines.push('Lease expires: `' + result.expires_at + '`');
-            if (payload.operation === 'claim' || payload.operation === 'renew') {
-              if (process.env.HANDOFF_BUILD_OUTCOME === 'success' &&
-                  process.env.HANDOFF_UPLOAD_OUTCOME === 'success') {
-                lines.push(
-                  '',
-                  '**Execution handoff artifact created.**',
-                  'Download `jet-agent-handoff-' + payload.issue_number + '-' + context.runId +
-                    '` from this run: https://github.com/' + context.repo.owner + '/' +
-                    context.repo.repo + '/actions/runs/' + context.runId
-                );
-                if (process.env.ACCEPT_HANDOFF_OUTCOME === 'success' &&
-                    process.env.AGENT_INPUT_UPLOAD_OUTCOME === 'success') {
-                  lines.push(
-                    '',
-                    '**Local agent input envelope prepared.**',
-                    'Download `jet-agent-input-' + payload.issue_number + '-' + context.runId +
-                      '` from the same workflow run.'
-                  );
-                } else {
-                  lines.push(
-                    '',
-                    '**WARNING:** The lease and handoff are valid, but local agent-input preparation or upload failed.',
-                    'The handoff artifact is available; retry acceptance in a clean branch before dispatch.'
-                  );
-                }
-              } else {
-                lines.push(
-                  '',
-                  '**WARNING:** The lease is verified, but the handoff artifact was not created or uploaded.',
-                  'Do not dispatch an agent from this run until the artifact issue is resolved.'
-                );
-              }
-            } else {
-              lines.push('', 'Lease release verified. No handoff artifact was created.');
+            if (session && session.status === 'human_session_prepared') {
+              lines.push(
+                '',
+                '**Human-operated task session prepared and persisted.**',
+                'Workspace branch: `' + session.workspace.branch + '`',
+                'Base SHA: `' + session.base_sha + '`',
+                'Context SHA-256: `' + session.context_sha256 + '`',
+                'Handoff ref: `' + session.handoff_ref + '`',
+                'Audit ref: `' + session.audit_ref + '`',
+                'Download the jet-vpn-session artifact from this run: https://github.com/' +
+                  context.repo.owner + '/' + context.repo.repo + '/actions/runs/' + context.runId
+              );
+            } else if (session && session.status === 'blocked') {
+              lines.push('', '**Session preparation blocked.**', 'Reason: ' + session.reason,
+                'Project lifecycle: ' + session.project_lifecycle);
+            } else if (session && session.status === 'persistence_failed') {
+              lines.push(
+                '', '**Session persistence did not complete.**',
+                'Local state commit: `' + session.local_state_commit + '`',
+                'Do not retry blindly; reconcile task-inbox and inspect the recovery bundle.'
+              );
+            } else if (process.env.SESSION_OUTCOME === 'failure') {
+              lines.push('', '**Session preparation failed.**',
+                'No application code was executed or modified. Inspect this run before retrying.');
             }
-            lines.push(
-              '',
-              'This workflow does not wake a model or run implementation code. ' +
-              'No source files are uploaded, and merge/release/deployment remain separate.'
-            );
+            if (payload.operation === 'release') {
+              lines.push('', 'Lease released. No workspace or model session was started.');
+            }
+            lines.push('', 'No model was invoked; no source code was executed or modified.');
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: payload.issue_number,
+              issue_number: context.issue.number,
               body: lines.join('\n'),
             });

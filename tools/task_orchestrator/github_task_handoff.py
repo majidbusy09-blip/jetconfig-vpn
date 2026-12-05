@@ -146,12 +146,9 @@ def build_task_handoff(
     if task["schema_version"] == 2:
         try:
             schema, manifests = load_pinned_project_configuration()
-            preactivation_investigation = (
-                task.get("capability") == "investigation" and task.get("risk") == "low"
-            )
             project_binding = validate_task_project_binding(
                 task, event["repository"], schema=schema, project_manifests=manifests,
-                require_active=not preactivation_investigation,
+                require_active=True,
             )
         except IntakeError as exc:
             raise TaskHandoffError("Task project binding failed trusted validation.") from exc

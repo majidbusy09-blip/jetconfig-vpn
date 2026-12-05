@@ -78,7 +78,7 @@ def derive_source_paths(
     if result.returncode:
         raise JetVpnSessionDeliveryError("Could not enumerate tracked files at the pinned source revision.")
     try:
-        paths = [item.decode("utf-8", errors="strict") for item in result.stdout.split(b"\\0") if item]
+        paths = [item.decode("utf-8", errors="strict") for item in result.stdout.split(b"\0") if item]
     except UnicodeDecodeError as exc:
         raise JetVpnSessionDeliveryError("Tracked source paths are not valid UTF-8.") from exc
     selected, required_set = [], set(required)

@@ -238,9 +238,19 @@ class HandoffAcceptanceTests(unittest.TestCase):
     def test_registered_project_handoff_is_rejected_before_activation(self):
         registered = copy.deepcopy(ACTIVE_MANIFEST)
         registered["lifecycle"] = "registered"
-        handoff, lease_record = v2_handoff(
-            manifest_value=registered, capability="investigation"
-        )
+        handoff, lease_record = v2_handoff()
+        binding = {
+            "project_id": registered["project_id"],
+            "repository_id": registered["repository"]["repository_id"],
+            "repository_full_name": registered["repository"]["full_name"],
+            "default_branch": registered["repository"]["default_branch"],
+            "manifest_schema_version": registered["schema_version"],
+            "manifest_sha256": manifest_digest(registered),
+        }
+        handoff["project_binding"] = binding
+        handoff["task"]["project_binding"] = binding
+        handoff["lease"]["record"]["project_binding"] = binding
+        lease_record["project_binding"] = binding
         with self.assertRaises(HandoffAcceptanceError):
             validate_handoff_for_acceptance(
                 handoff, v2_current_issue(manifest_value=registered, capability="investigation"),

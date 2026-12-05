@@ -17,10 +17,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from jet_ai_control_plane.github_issue_intake import load_project_configuration
-from jet_ai_control_plane.github_lease import lock_branch, make_lease
-from jet_ai_control_plane.project_registry import manifest_digest
-from jet_ai_control_plane.session_state_persistence import persist_task_session_state
 from tools.task_orchestrator.session_delivery import prepare_and_persist_session
 
 REPOSITORY_ID = "1349356614"
@@ -49,6 +45,8 @@ def write_json(path: Path, value: object) -> None:
 
 
 def copy_active_central_config(source: Path, target: Path):
+    from jet_ai_control_plane.github_issue_intake import load_project_configuration
+    from jet_ai_control_plane.project_registry import manifest_digest
     target.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source / "schemas", target / "schemas")
     shutil.copytree(source / "projects", target / "projects")
@@ -90,6 +88,8 @@ def make_task(binding: dict) -> dict:
 
 
 def create_fixture(root: Path) -> dict:
+    from jet_ai_control_plane.github_issue_intake import load_project_configuration
+    from jet_ai_control_plane.github_lease import lock_branch, make_lease
     central_source_value = os.environ.get("JET_AI_CENTRAL_ROOT")
     if not central_source_value:
         raise AssertionError("JET_AI_CENTRAL_ROOT must point to the pinned central checkout.")
@@ -189,6 +189,7 @@ def create_fixture(root: Path) -> dict:
     }
 
 
+@unittest.skipUnless(os.environ.get("JET_AI_CENTRAL_ROOT"), "requires pinned central checkout")
 class RealJetVpnSessionDeliveryIntegrationTests(unittest.TestCase):
     def test_real_task_session_and_persistence_push_canonical_state(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -219,6 +220,7 @@ class RealJetVpnSessionDeliveryIntegrationTests(unittest.TestCase):
             self.assertEqual(persisted["session"]["latest_audit_ref"], result["audit_ref"])
 
     def test_remote_race_refuses_push_and_preserves_verified_bundle(self):
+        from jet_ai_control_plane.session_state_persistence import persist_task_session_state
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             fixture = create_fixture(root)

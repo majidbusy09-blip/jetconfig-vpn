@@ -3,7 +3,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
-CENTRAL_INTAKE_SHA = "6691c746696214a0a7f2be6cdcfeaa136d4e5914"
+CENTRAL_INTAKE_SHA = "81ba7d6eb7f0769b43bdc7f4c2317f964fc19cda"
 CENTRAL_SESSION_SHA = "6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc"
 
 

@@ -191,6 +191,7 @@ jobs:
         id: prepare_session
         env:
           PYTHONPATH: ${{ github.workspace }}/project:${{ github.workspace }}/central-code/src
+          PYTHONDONTWRITEBYTECODE: "1"
           ADAPTER_MODULE: ${{ steps.validate_session_gate.outputs.adapter }}
           SESSION_INPUT: ${{ runner.temp }}/session-input/session-delivery-input.json
           EVENT_FILE: ${{ runner.temp }}/validated-event.json
@@ -212,6 +213,20 @@ jobs:
             --run-id "$GITHUB_RUN_ID" \
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --recovery-bundle "$RECOVERY_BUNDLE"
+
+      - name: Verify session preparation left the project checkout clean
+        if: steps.prepare_session.outcome == 'success'
+        env:
+          PROJECT_PATH: ${{ github.workspace }}/project
+        run: |
+          set -euo pipefail
+          status="$(git -C "$PROJECT_PATH" status --porcelain --untracked-files=all)"
+          if [[ -n "$status" ]]; then
+            printf '%s\\n' "$status"
+            echo "Session preparation unexpectedly modified the project checkout." >&2
+            exit 1
+          fi
+          echo "<clean>"
 
       - name: Upload session result
         if: always() && steps.prepare_session.outcome == 'success'

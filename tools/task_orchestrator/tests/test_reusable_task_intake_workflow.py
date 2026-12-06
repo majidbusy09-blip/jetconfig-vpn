@@ -3,30 +3,30 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
-CENTRAL_INTAKE_SHA = "6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc"
+CENTRAL_INTAKE_SHA = "6691c746696214a0a7f2be6cdcfeaa136d4e5914"
 CENTRAL_SESSION_SHA = "6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc"
 
 
 class ReusableTaskIntakeWorkflowTests(unittest.TestCase):
-    def test_reusable_workflow_delegates_to_the_pinned_central_task_intake(self):
+    def test_public_gateway_checks_out_pinned_private_code_and_runs_private_intake(self):
         workflow = (ROOT / ".github/workflows/agent-task-intake-reusable.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_call:", workflow)
-        self.assertIn(
-            "uses: majidbusy09-blip/project-control-plane/.github/workflows/task-intake-reusable.yml@" + CENTRAL_INTAKE_SHA,
-            workflow,
-        )
-        self.assertIn("central_ref: " + CENTRAL_INTAKE_SHA, workflow)
-        self.assertIn("event_json: ${{ toJSON(github.event) }}", workflow)
-        self.assertIn("persist: true", workflow)
+        self.assertIn("repository: majidbusy09-blip/project-control-plane", workflow)
+        self.assertIn("ref: " + CENTRAL_INTAKE_SHA, workflow)
+        self.assertIn("path: central-code", workflow)
+        self.assertIn("path: central-state", workflow)
+        self.assertIn("python -m jet_ai_control_plane.task_intake_runner", workflow)
+        self.assertIn("GITHUB_EVENT_PATH", workflow)
+        self.assertIn("CALLER_REPOSITORY_ID", workflow)
         self.assertIn("JET_AI_CONTROL_PLANE_WRITE_TOKEN:", workflow)
-        self.assertNotIn("actions/checkout@v4", workflow)
+        self.assertIn("persist-credentials: false", workflow)
+        self.assertNotIn("uses: majidbusy09-blip/project-control-plane/.github/workflows/task-intake-reusable.yml@", workflow)
         self.assertNotIn("git merge", workflow)
         self.assertNotIn("git rebase", workflow)
         self.assertIn("contents: read", workflow)
         self.assertIn("issues: read", workflow)
         self.assertNotIn("contents: write", workflow)
         self.assertNotIn("issues: write", workflow)
-
 
     def test_legacy_repository_dispatch_receiver_is_retired(self):
         self.assertFalse((ROOT / ".github/workflows/central-task-inbox.yml").exists())

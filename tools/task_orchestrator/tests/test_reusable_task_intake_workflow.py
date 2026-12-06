@@ -17,6 +17,7 @@ class ReusableTaskIntakeWorkflowTests(unittest.TestCase):
         self.assertIn("path: central-state", workflow)
         self.assertIn("python -m jet_ai_control_plane.task_intake_runner", workflow)
         self.assertIn("GITHUB_EVENT_PATH", workflow)
+        self.assertNotIn("github.event_path", workflow)
         self.assertIn("CALLER_REPOSITORY_ID", workflow)
         self.assertIn("JET_AI_CONTROL_PLANE_WRITE_TOKEN:", workflow)
         self.assertIn("persist-credentials: false", workflow)

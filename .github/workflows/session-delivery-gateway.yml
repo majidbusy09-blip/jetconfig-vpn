@@ -1,0 +1,232 @@
+name: JET AI - Public Session Delivery Gateway
+
+on:
+  workflow_call:
+    inputs:
+      central_ref:
+        description: Immutable 40-character control-plane commit SHA for the code and registry checkout.
+        required: true
+        type: string
+      session_artifact_name:
+        description: Exact artifact name uploaded by the caller job; it must contain session-delivery-input.json.
+        required: true
+        type: string
+    secrets:
+      JET_AI_CONTROL_PLANE_WRITE_TOKEN:
+        description: Token with contents read/write access to project-control-plane.
+        required: true
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  deliver-session:
+    if: >-
+      github.event.issue != null &&
+      github.event.issue.pull_request == null &&
+      github.event.issue.state == 'open'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: jet-ai-session-delivery-${{ github.repository_id }}-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Validate immutable pins and artifact name
+        env:
+          CENTRAL_REF: ${{ inputs.central_ref }}
+          ARTIFACT_NAME: ${{ inputs.session_artifact_name }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, re
+          central_ref = os.environ["CENTRAL_REF"]
+          artifact = os.environ["ARTIFACT_NAME"]
+          if not re.fullmatch(r"[0-9a-f]{40}", central_ref):
+              raise SystemExit("central_ref must be a full immutable 40-character commit SHA.")
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", artifact):
+              raise SystemExit("session_artifact_name is malformed.")
+          PY
+
+      - name: Checkout immutable central code and registry
+        id: checkout_central_code
+        uses: actions/checkout@v4
+        with:
+          repository: majidbusy09-blip/project-control-plane
+          ref: ${{ inputs.central_ref }}
+          token: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}
+          path: central-code
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download exact caller session artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.session_artifact_name }}
+          path: ${{ runner.temp }}/session-input
+
+      - name: Fetch live Issue and lease ref from GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          REPOSITORY: ${{ github.repository }}
+          SESSION_INPUT: ${{ runner.temp }}/session-input/session-delivery-input.json
+          LIVE_ISSUE_FILE: ${{ runner.temp }}/live-issue.json
+          LIVE_COMMENT_FILE: ${{ runner.temp }}/live-comment.json
+          LIVE_LOCK_FILE: ${{ runner.temp }}/live-lock-ref.json
+        run: |
+          set -euo pipefail
+          test -f "$SESSION_INPUT"
+          gh api "repos/$REPOSITORY/issues/$ISSUE_NUMBER" > "$LIVE_ISSUE_FILE"
+          gh api "repos/$REPOSITORY/issues/comments/$COMMENT_ID" > "$LIVE_COMMENT_FILE"
+          LOCK_BRANCH="$(python - "$SESSION_INPUT" <<'PY'
+          import json, re, sys
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          handoff = payload.get("handoff") if isinstance(payload, dict) else None
+          lease = handoff.get("lease") if isinstance(handoff, dict) else None
+          branch = lease.get("lock_branch") if isinstance(lease, dict) else None
+          if not isinstance(branch, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", branch):
+              raise SystemExit("Handoff lock branch is malformed.")
+          print(branch)
+          PY
+          )"
+          gh api "repos/$REPOSITORY/git/ref/heads/$LOCK_BRANCH" > "$LIVE_LOCK_FILE"
+
+      - name: Validate live Issue, exact lease ref, manifest, and schema-3 handoff
+        id: validate_session_gate
+        env:
+          PYTHONPATH: ${{ github.workspace }}/central-code/src
+          CENTRAL_ROOT: ${{ github.workspace }}/central-code
+          CENTRAL_REF: ${{ inputs.central_ref }}
+          REPOSITORY: ${{ github.repository }}
+          SESSION_INPUT: ${{ runner.temp }}/session-input/session-delivery-input.json
+          LIVE_ISSUE_FILE: ${{ runner.temp }}/live-issue.json
+          LIVE_COMMENT_FILE: ${{ runner.temp }}/live-comment.json
+          LIVE_LOCK_FILE: ${{ runner.temp }}/live-lock-ref.json
+          VALIDATED_EVENT: ${{ runner.temp }}/validated-event.json
+          GATE_RESULT: ${{ runner.temp }}/session-gate.json
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from jet_ai_control_plane.session_delivery_gate import (
+              validate_central_ref, validate_session_delivery_gate,
+          )
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+          issue = json.loads(Path(os.environ["LIVE_ISSUE_FILE"]).read_text(encoding="utf-8"))
+          comment = json.loads(Path(os.environ["LIVE_COMMENT_FILE"]).read_text(encoding="utf-8"))
+          lock_ref = json.loads(Path(os.environ["LIVE_LOCK_FILE"]).read_text(encoding="utf-8"))
+          artifact = json.loads(Path(os.environ["SESSION_INPUT"]).read_text(encoding="utf-8"))
+          validate_central_ref(os.environ["CENTRAL_REF"])
+          result = validate_session_delivery_gate(
+              central_root=os.environ["CENTRAL_ROOT"],
+              repository_full_name=os.environ["REPOSITORY"],
+              event=event,
+              live_issue=issue,
+              live_comment=comment,
+              live_lock_ref=lock_ref,
+              session_artifact=artifact,
+              expected_run_id=int(os.environ["RUN_ID"]),
+              expected_run_attempt=int(os.environ["RUN_ATTEMPT"]),
+          )
+          Path(os.environ["VALIDATED_EVENT"]).write_text(
+              json.dumps({"repository": event["repository"], "issue": issue},
+                         ensure_ascii=False, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          Path(os.environ["GATE_RESULT"]).write_text(
+              json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("base_sha=" + result["base_sha"] + "\n")
+              output.write("adapter=" + result["adapter"] + "\n")
+          PY
+
+      - name: Checkout caller project at the exact leased base SHA
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.validate_session_gate.outputs.base_sha }}
+          path: project
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout writable task-inbox state separately
+        uses: actions/checkout@v4
+        with:
+          repository: majidbusy09-blip/project-control-plane
+          ref: task-inbox
+          token: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}
+          path: central-state
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Prepare human session through the centrally approved project adapter
+        id: prepare_session
+        env:
+          PYTHONPATH: ${{ github.workspace }}/project:${{ github.workspace }}/central-code/src
+          ADAPTER_MODULE: ${{ steps.validate_session_gate.outputs.adapter }}
+          SESSION_INPUT: ${{ runner.temp }}/session-input/session-delivery-input.json
+          EVENT_FILE: ${{ runner.temp }}/validated-event.json
+          OUTPUT_FILE: ${{ runner.temp }}/session-result.json
+          RECOVERY_BUNDLE: ${{ runner.temp }}/session-state-recovery.bundle
+        run: |
+          set -euo pipefail
+          if [[ ! "$ADAPTER_MODULE" =~ ^tools(\.[a-z][a-z0-9_]*)+\.session_delivery$ ]]; then
+            echo "Central gate returned an invalid adapter module name." >&2
+            exit 1
+          fi
+          python -m "$ADAPTER_MODULE" \
+            --project-root "$GITHUB_WORKSPACE/project" \
+            --state-root "$GITHUB_WORKSPACE/central-state" \
+            --central-code-root "$GITHUB_WORKSPACE/central-code" \
+            --event-file "$EVENT_FILE" \
+            --lease-artifact "$SESSION_INPUT" \
+            --output "$OUTPUT_FILE" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --recovery-bundle "$RECOVERY_BUNDLE"
+
+      - name: Upload session result
+        if: always() && steps.prepare_session.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jet-ai-session-result-${{ github.event.issue.number }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/session-result.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload verified recovery bundle when persistence loses a race
+        id: upload_recovery_bundle
+        if: always() && steps.prepare_session.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jet-ai-session-recovery-${{ github.event.issue.number }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/session-state-recovery.bundle
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Write operator-visible session delivery summary
+        if: always() && steps.checkout_central_code.outcome == 'success'
+        env:
+          PYTHONPATH: ${{ github.workspace }}/central-code/src
+          GATE_RESULT: ${{ runner.temp }}/session-gate.json
+          SESSION_RESULT: ${{ runner.temp }}/session-result.json
+          GATE_OUTCOME: ${{ steps.validate_session_gate.outcome }}
+          PREPARATION_OUTCOME: ${{ steps.prepare_session.outcome }}
+          RECOVERY_UPLOAD_OUTCOME: ${{ steps.upload_recovery_bundle.outcome }}
+          REPOSITORY: ${{ github.repository }}
+          REPOSITORY_ID: ${{ github.repository_id }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: python -m jet_ai_control_plane.workflow_summary session-delivery

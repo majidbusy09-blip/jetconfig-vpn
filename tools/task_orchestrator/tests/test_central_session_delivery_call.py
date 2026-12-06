@@ -7,23 +7,21 @@ ROOT = Path(__file__).resolve().parents[3]
 LEASE_WORKFLOW = ROOT / ".github/workflows/agent-lease-commands.yml"
 ORCHESTRATOR_WORKFLOW = ROOT / ".github/workflows/task-orchestrator.yml"
 INTAKE_WORKFLOW = ROOT / ".github/workflows/agent-task-intake-reusable.yml"
-CENTRAL_SESSION_SHA = "6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc"
-PRIVATE_RUNNER_SHA = "81ba7d6eb7f0769b43bdc7f4c2317f964fc19cda"
-CENTRAL_WORKFLOW = (
-    "majidbusy09-blip/project-control-plane/.github/workflows/"
-    "session-delivery-reusable.yml@" + CENTRAL_SESSION_SHA
-)
+CENTRAL_SESSION_SHA = "317c5ae06d9b23e600211e2c23fb1394142a5e2a"
+PRIVATE_RUNNER_SHA = CENTRAL_SESSION_SHA
+PUBLIC_GATEWAY = "./.github/workflows/session-delivery-gateway.yml"
+GATEWAY_WORKFLOW = ROOT / ".github/workflows/session-delivery-gateway.yml"
 
 
 class CentralSessionDeliveryCallTests(unittest.TestCase):
-    def test_lease_workflow_delegates_session_delivery_to_pinned_central_workflow(self):
+    def test_lease_workflow_delegates_session_delivery_to_public_gateway(self):
         workflow = LEASE_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("issue_comment:", workflow)
         self.assertIn("outputs:", workflow)
         self.assertIn("session_artifact_name:", workflow)
         self.assertIn("artifact_name=", workflow)
         self.assertIn("Upload canonical session-delivery input", workflow)
-        self.assertIn("uses: " + CENTRAL_WORKFLOW, workflow)
+        self.assertIn("uses: " + PUBLIC_GATEWAY, workflow)
         self.assertIn("central_ref: " + CENTRAL_SESSION_SHA, workflow)
         self.assertIn("session_artifact_name: ${{ needs['lease-command'].outputs.session_artifact_name }}", workflow)
         self.assertIn("JET_AI_CONTROL_PLANE_WRITE_TOKEN: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}", workflow)
@@ -46,6 +44,20 @@ class CentralSessionDeliveryCallTests(unittest.TestCase):
         self.assertNotIn("project-control-plane/.github/workflows/task-intake-reusable.yml@", workflow)
         self.assertNotIn("git merge", workflow)
         self.assertNotIn("git rebase", workflow)
+
+
+    def test_public_gateway_runs_private_central_session_delivery_contract(self):
+        workflow = GATEWAY_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("workflow_call:", workflow)
+        self.assertIn("central_ref:", workflow)
+        self.assertIn("session_artifact_name:", workflow)
+        self.assertIn("JET_AI_CONTROL_PLANE_WRITE_TOKEN:", workflow)
+        self.assertIn("repository: majidbusy09-blip/project-control-plane", workflow)
+        self.assertIn("ref: ${{ inputs.central_ref }}", workflow)
+        self.assertIn("validate_session_delivery_gate", workflow)
+        self.assertIn("path: central-state", workflow)
+        self.assertIn("path: project", workflow)
+        self.assertIn("python -m \"$ADAPTER_MODULE\"", workflow)
 
     def test_ci_uses_the_same_immutable_central_code_pin(self):
         workflow = ORCHESTRATOR_WORKFLOW.read_text(encoding="utf-8")

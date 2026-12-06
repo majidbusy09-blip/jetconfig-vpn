@@ -3,8 +3,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
-CENTRAL_INTAKE_SHA = "81ba7d6eb7f0769b43bdc7f4c2317f964fc19cda"
-CENTRAL_SESSION_SHA = "6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc"
+CENTRAL_INTAKE_SHA = "317c5ae06d9b23e600211e2c23fb1394142a5e2a"
+CENTRAL_SESSION_SHA = "317c5ae06d9b23e600211e2c23fb1394142a5e2a"
 
 
 class ReusableTaskIntakeWorkflowTests(unittest.TestCase):
@@ -57,7 +57,7 @@ class ReusableTaskIntakeWorkflowTests(unittest.TestCase):
                     self.assertIn("ref: " + CENTRAL_SESSION_SHA, workflow)
                     self.assertIn("path: central-code", workflow)
                     self.assertIn("persist-credentials: false", workflow)
-                    self.assertIn("uses: majidbusy09-blip/project-control-plane/.github/workflows/session-delivery-reusable.yml@" + CENTRAL_SESSION_SHA, workflow)
+                    self.assertIn("uses: ./.github/workflows/session-delivery-gateway.yml", workflow)
                     self.assertNotIn("path: central-state", workflow)
                     self.assertNotIn("python -m tools.task_orchestrator.session_delivery", workflow)
                     self.assertIn(

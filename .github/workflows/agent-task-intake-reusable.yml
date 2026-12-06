@@ -19,7 +19,7 @@ jobs:
     steps:
       - name: Validate the actual caller Issue event and immutable central pin
         env:
-          CENTRAL_REF: 1bfa76c566577f035aec0cb40f42c94c33251822
+          CENTRAL_REF: 7c8a5565b85c801c29065e8109019a5578b5c48e
           CALLER_REPOSITORY: ${{ github.repository }}
           CALLER_REPOSITORY_ID: ${{ github.repository_id }}
           CALLER_EVENT_NAME: ${{ github.event_name }}
@@ -59,7 +59,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: majidbusy09-blip/project-control-plane
-          ref: 1bfa76c566577f035aec0cb40f42c94c33251822
+          ref: 7c8a5565b85c801c29065e8109019a5578b5c48e
           token: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}
           path: central-code
           fetch-depth: 1

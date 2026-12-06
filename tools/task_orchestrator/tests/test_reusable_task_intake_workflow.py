@@ -3,8 +3,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
-CENTRAL_INTAKE_SHA = "1bfa76c566577f035aec0cb40f42c94c33251822"
-CENTRAL_SESSION_SHA = "1bfa76c566577f035aec0cb40f42c94c33251822"
+CENTRAL_INTAKE_SHA = "7c8a5565b85c801c29065e8109019a5578b5c48e"
+CENTRAL_SESSION_SHA = "7c8a5565b85c801c29065e8109019a5578b5c48e"
 
 
 class ReusableTaskIntakeWorkflowTests(unittest.TestCase):

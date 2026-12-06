@@ -8,7 +8,7 @@ LEASE_WORKFLOW = ROOT / ".github/workflows/agent-lease-commands.yml"
 ORCHESTRATOR_WORKFLOW = ROOT / ".github/workflows/task-orchestrator.yml"
 INTAKE_WORKFLOW = ROOT / ".github/workflows/agent-task-intake-reusable.yml"
 CENTRAL_SESSION_SHA = "6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc"
-CENTRAL_INTAKE_SHA = "6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc"
+PRIVATE_RUNNER_SHA = "81ba7d6eb7f0769b43bdc7f4c2317f964fc19cda"
 CENTRAL_WORKFLOW = (
     "majidbusy09-blip/project-control-plane/.github/workflows/"
     "session-delivery-reusable.yml@" + CENTRAL_SESSION_SHA
@@ -33,17 +33,17 @@ class CentralSessionDeliveryCallTests(unittest.TestCase):
         self.assertIn('json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\\n"', workflow)
         self.assertIn('output.write("artifact_name=" + os.environ["ARTIFACT_NAME"] + "\\n")', workflow)
 
-
-    def test_task_intake_delegates_to_the_pinned_central_workflow(self):
+    def test_task_intake_uses_public_gateway_and_pinned_private_runner(self):
         workflow = INTAKE_WORKFLOW.read_text(encoding="utf-8")
-        central_intake = (
-            "majidbusy09-blip/project-control-plane/.github/workflows/"
-            "task-intake-reusable.yml@" + CENTRAL_INTAKE_SHA
-        )
-        self.assertIn("uses: " + central_intake, workflow)
-        self.assertIn("event_json: ${{ toJSON(github.event) }}", workflow)
-        self.assertIn("central_ref: " + CENTRAL_INTAKE_SHA, workflow)
-        self.assertIn("persist: true", workflow)
+        self.assertIn("workflow_call:", workflow)
+        self.assertIn("CENTRAL_REF: " + PRIVATE_RUNNER_SHA, workflow)
+        self.assertIn("repository: majidbusy09-blip/project-control-plane", workflow)
+        self.assertIn("python -m jet_ai_control_plane.task_intake_runner", workflow)
+        self.assertIn("path: central-code", workflow)
+        self.assertIn("path: central-state", workflow)
+        self.assertIn("GITHUB_EVENT_PATH", workflow)
+        self.assertIn("persist-credentials: false", workflow)
+        self.assertNotIn("project-control-plane/.github/workflows/task-intake-reusable.yml@", workflow)
         self.assertNotIn("git merge", workflow)
         self.assertNotIn("git rebase", workflow)
 

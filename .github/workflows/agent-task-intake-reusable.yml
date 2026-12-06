@@ -1,21 +1,149 @@
-name: JET AI - Reusable Central Task Intake
+name: JET AI - Public Task Intake Gateway
 
 on:
   workflow_call:
     secrets:
       JET_AI_CONTROL_PLANE_WRITE_TOKEN:
+        description: Fine-grained token with contents read/write access to project-control-plane.
         required: true
-
 permissions:
   contents: read
   issues: read
-
 jobs:
-  ingest:
-    uses: majidbusy09-blip/project-control-plane/.github/workflows/task-intake-reusable.yml@6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc
-    with:
-      event_json: ${{ toJSON(github.event) }}
-      central_ref: 6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc
-      persist: true
-    secrets:
-      JET_AI_CONTROL_PLANE_WRITE_TOKEN: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}
+  validate-and-persist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: jet-ai-task-intake-${{ github.repository_id }}-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Validate the actual caller Issue event and immutable central pin
+        env:
+          CENTRAL_REF: 81ba7d6eb7f0769b43bdc7f4c2317f964fc19cda
+          CALLER_REPOSITORY: ${{ github.repository }}
+          CALLER_REPOSITORY_ID: ${{ github.repository_id }}
+          CALLER_EVENT_PATH: ${{ github.event_path }}
+          CALLER_EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          if os.environ["CALLER_EVENT_NAME"] != "issues":
+              raise SystemExit("Only the caller's GitHub Issues event is accepted.")
+          if not re.fullmatch(r"[0-9a-f]{40}", os.environ["CENTRAL_REF"]):
+              raise SystemExit("The central code pin must be a full immutable commit SHA.")
+          event = json.loads(Path(os.environ["CALLER_EVENT_PATH"]).read_text(encoding="utf-8"))
+          repository = event.get("repository")
+          issue = event.get("issue")
+          if not isinstance(repository, dict) or not isinstance(issue, dict):
+              raise SystemExit("The caller did not provide a valid GitHub Issue event.")
+          if repository.get("full_name") != os.environ["CALLER_REPOSITORY"]:
+              raise SystemExit("Issue event repository differs from the actual workflow caller.")
+          if str(repository.get("id")) != os.environ["CALLER_REPOSITORY_ID"]:
+              raise SystemExit("Issue event repository ID differs from the actual workflow caller.")
+          if event.get("action") not in {"labeled", "edited"}:
+              raise SystemExit("Only labeled or edited Issue events may enter task intake.")
+          if issue.get("pull_request") is not None or issue.get("state") != "open":
+              raise SystemExit("Only open Issues may enter task intake.")
+          labels = issue.get("labels")
+          if not isinstance(labels, list) or not any(
+              isinstance(label, dict) and label.get("name") == "agent-task"
+              for label in labels
+          ):
+              raise SystemExit("The Issue must carry the agent-task label.")
+          if not isinstance(issue.get("number"), int) or issue["number"] < 1:
+              raise SystemExit("The Issue number is invalid.")
+          PY
+      - name: Checkout immutable private central code
+        id: checkout_central_code
+        uses: actions/checkout@v4
+        with:
+          repository: majidbusy09-blip/project-control-plane
+          ref: 81ba7d6eb7f0769b43bdc7f4c2317f964fc19cda
+          token: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}
+          path: central-code
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Checkout writable private task-inbox state
+        id: checkout_central_state
+        uses: actions/checkout@v4
+        with:
+          repository: majidbusy09-blip/project-control-plane
+          ref: task-inbox
+          token: ${{ secrets.JET_AI_CONTROL_PLANE_WRITE_TOKEN }}
+          path: central-state
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Materialize the actual caller Issues event
+        env:
+          EVENT_FILE: ${{ runner.temp }}/event.json
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          source = Path(os.environ["GITHUB_EVENT_PATH"])
+          event = json.loads(source.read_text(encoding="utf-8"))
+          if not isinstance(event, dict) or not isinstance(event.get("repository"), dict):
+              raise SystemExit("The actual GitHub event is malformed.")
+          Path(os.environ["EVENT_FILE"]).write_text(
+              json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          PY
+      - name: Validate and persist using the private central runner
+        id: run_intake
+        working-directory: central-state
+        env:
+          PYTHONPATH: ${{ github.workspace }}/central-code/src
+          EVENT_FILE: ${{ runner.temp }}/event.json
+          TASK_FILE: ${{ runner.temp }}/task.json
+          STATE_ROOT: ${{ github.workspace }}/central-state
+          RECOVERY_BUNDLE: ${{ runner.temp }}/task-inbox-recovery.bundle
+          INGEST_RESULT_FILE: ${{ runner.temp }}/ingest-result.json
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          python -m jet_ai_control_plane.task_intake_runner \
+            --event-file "$EVENT_FILE" \
+            --output "$TASK_FILE" \
+            --state-root "$STATE_ROOT" \
+            --recovery-bundle "$RECOVERY_BUNDLE"
+      - name: Upload the validated task artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jet-ai-task-${{ github.repository_id }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/task.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload recovery bundle after a competing inbox writer
+        id: upload_recovery_bundle
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: jet-ai-task-inbox-recovery-${{ github.run_id }}
+          path: ${{ runner.temp }}/task-inbox-recovery.bundle
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Write operator-visible task intake summary
+        if: ${{ always() && steps.checkout_central_code.outcome == 'success' }}
+        env:
+          PYTHONPATH: ${{ github.workspace }}/central-code/src
+          EVENT_FILE: ${{ runner.temp }}/event.json
+          TASK_FILE: ${{ runner.temp }}/task.json
+          INGEST_RESULT: ${{ runner.temp }}/ingest-result.json
+          VALIDATION_OUTCOME: ${{ steps.run_intake.outcome }}
+          PERSISTENCE_OUTCOME: ${{ steps.run_intake.outcome }}
+          PERSISTENCE_ENABLED: "true"
+          RECOVERY_UPLOAD_OUTCOME: ${{ steps.upload_recovery_bundle.outcome }}
+          REPOSITORY: ${{ github.repository }}
+          REPOSITORY_ID: ${{ github.repository_id }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: python -m jet_ai_control_plane.workflow_summary task-intake

@@ -160,6 +160,23 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Diagnose caller project checkout cleanliness
+        env:
+          PROJECT_PATH: ${{ github.workspace }}/project
+        run: |
+          set -euo pipefail
+          echo "Project checkout root:"
+          git -C "$PROJECT_PATH" rev-parse --show-toplevel
+          echo "Project checkout HEAD:"
+          git -C "$PROJECT_PATH" rev-parse HEAD
+          echo "Project checkout status:"
+          status="$(git -C "$PROJECT_PATH" status --porcelain --untracked-files=all)"
+          if [[ -n "$status" ]]; then
+            printf '%s\\n' "$status"
+          else
+            echo "<clean>"
+          fi
+
       - name: Checkout writable task-inbox state separately
         uses: actions/checkout@v4
         with:

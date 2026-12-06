@@ -58,6 +58,8 @@ class CentralSessionDeliveryCallTests(unittest.TestCase):
         self.assertIn("path: central-state", workflow)
         self.assertIn("path: project", workflow)
         self.assertIn("python -m \"$ADAPTER_MODULE\"", workflow)
+        self.assertIn("Diagnose caller project checkout cleanliness", workflow)
+        self.assertIn('git -C "$PROJECT_PATH" status --porcelain --untracked-files=all', workflow)
 
     def test_ci_uses_the_same_immutable_central_code_pin(self):
         workflow = ORCHESTRATOR_WORKFLOW.read_text(encoding="utf-8")

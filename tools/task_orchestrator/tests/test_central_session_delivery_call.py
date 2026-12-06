@@ -8,7 +8,7 @@ LEASE_WORKFLOW = ROOT / ".github/workflows/agent-lease-commands.yml"
 ORCHESTRATOR_WORKFLOW = ROOT / ".github/workflows/task-orchestrator.yml"
 INTAKE_WORKFLOW = ROOT / ".github/workflows/agent-task-intake-reusable.yml"
 CENTRAL_SESSION_SHA = "6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc"
-PUBLIC_GATEWAY_SHA = "5b3a8084d4676ccabca5fddce4fc0caf12eb3c0d"
+PRIVATE_RUNNER_SHA = "6691c746696214a0a7f2be6cdcfeaa136d4e5914"
 CENTRAL_WORKFLOW = (
     "majidbusy09-blip/project-control-plane/.github/workflows/"
     "session-delivery-reusable.yml@" + CENTRAL_SESSION_SHA
@@ -33,10 +33,10 @@ class CentralSessionDeliveryCallTests(unittest.TestCase):
         self.assertIn('json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\\n"', workflow)
         self.assertIn('output.write("artifact_name=" + os.environ["ARTIFACT_NAME"] + "\\n")', workflow)
 
-    def test_task_intake_uses_the_public_gateway_and_runs_private_central_code(self):
+    def test_task_intake_uses_public_gateway_and_pinned_private_runner(self):
         workflow = INTAKE_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("workflow_call:", workflow)
-        self.assertIn("CENTRAL_REF: " + PUBLIC_GATEWAY_SHA, workflow)
+        self.assertIn("CENTRAL_REF: " + PRIVATE_RUNNER_SHA, workflow)
         self.assertIn("repository: majidbusy09-blip/project-control-plane", workflow)
         self.assertIn("python -m jet_ai_control_plane.task_intake_runner", workflow)
         self.assertIn("path: central-code", workflow)

@@ -22,7 +22,6 @@ jobs:
           CENTRAL_REF: 81ba7d6eb7f0769b43bdc7f4c2317f964fc19cda
           CALLER_REPOSITORY: ${{ github.repository }}
           CALLER_REPOSITORY_ID: ${{ github.repository_id }}
-          CALLER_EVENT_PATH: ${{ github.event_path }}
           CALLER_EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
@@ -33,7 +32,7 @@ jobs:
               raise SystemExit("Only the caller's GitHub Issues event is accepted.")
           if not re.fullmatch(r"[0-9a-f]{40}", os.environ["CENTRAL_REF"]):
               raise SystemExit("The central code pin must be a full immutable commit SHA.")
-          event = json.loads(Path(os.environ["CALLER_EVENT_PATH"]).read_text(encoding="utf-8"))
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
           repository = event.get("repository")
           issue = event.get("issue")
           if not isinstance(repository, dict) or not isinstance(issue, dict):

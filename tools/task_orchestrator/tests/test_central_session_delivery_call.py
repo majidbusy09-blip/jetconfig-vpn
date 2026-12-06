@@ -8,7 +8,7 @@ LEASE_WORKFLOW = ROOT / ".github/workflows/agent-lease-commands.yml"
 ORCHESTRATOR_WORKFLOW = ROOT / ".github/workflows/task-orchestrator.yml"
 INTAKE_WORKFLOW = ROOT / ".github/workflows/agent-task-intake-reusable.yml"
 CENTRAL_SESSION_SHA = "6a53af4f843ca1fdfc571f39b10f0f0b22ace4bc"
-PRIVATE_RUNNER_SHA = "6691c746696214a0a7f2be6cdcfeaa136d4e5914"
+PRIVATE_RUNNER_SHA = "81ba7d6eb7f0769b43bdc7f4c2317f964fc19cda"
 CENTRAL_WORKFLOW = (
     "majidbusy09-blip/project-control-plane/.github/workflows/"
     "session-delivery-reusable.yml@" + CENTRAL_SESSION_SHA

@@ -1430,15 +1430,15 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     final value = (username ?? '').trim();
     if (value.isEmpty) return 'نامشخص';
     if (value.length <= 2) return '***';
-    return '\${value.substring(0, 2)}***\${value.substring(value.length - 2)}';
+    return '${value.substring(0, 2)}***${value.substring(value.length - 2)}';
   }
 
   String _supportField(Map<String, dynamic> data, String key) {
     final value = data[key];
-    if (value == null || '\$value'.trim().isEmpty || '\$value' == 'null') {
+    if (value == null || '$value'.trim().isEmpty || '$value' == 'null') {
       return 'نامشخص';
     }
-    return '\$value';
+    return '$value';
   }
 
   List<String> _buildSubscriptionDiagnosticLines() {
@@ -1446,21 +1446,21 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     if (data == null) return const ['اطلاعات اشتراک: در نشست فعلی دریافت نشده است'];
 
     final totalRaw = data['total_gb'];
-    final total = totalRaw is num ? totalRaw.toDouble() : double.tryParse('\$totalRaw');
+    final total = totalRaw is num ? totalRaw.toDouble() : double.tryParse('$totalRaw');
     final remainingRaw = data['remaining_gb'];
     final remaining = remainingRaw is num
         ? remainingRaw.toDouble()
-        : double.tryParse('\$remainingRaw');
+        : double.tryParse('$remainingRaw');
     final totalText = total == null
         ? 'نامشخص'
         : total <= 0
             ? 'نامحدود'
-            : '\${total.toStringAsFixed(total % 1 == 0 ? 0 : 2)} GB';
+            : '${total.toStringAsFixed(total % 1 == 0 ? 0 : 2)} GB';
     final remainingText = total != null && total <= 0
         ? 'نامحدود'
         : remaining == null
             ? 'نامشخص'
-            : '\${remaining.toStringAsFixed(remaining % 1 == 0 ? 0 : 2)} GB';
+            : '${remaining.toStringAsFixed(remaining % 1 == 0 ? 0 : 2)} GB';
     final isTest = data['is_test_service'] == true ||
         data['is_test_service'] == 1 ||
         data['is_test_service'] == '1' ||
@@ -1470,21 +1470,21 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         data['cycle_known'] == '1';
 
     return [
-      'وضعیت اشتراک: \${_hasActiveSubscription(data) ? 'فعال/قابل استفاده' : 'غیرفعال یا نامشخص'}',
-      'وضعیت پاسخ سرور: \${_supportField(data, 'status')}',
-      'وجود اشتراک در API: \${_supportField(data, 'has_subscription')}',
-      'شناسه پلن: \${_supportField(data, 'plan_key')}',
-      'اشتراک آزمایشی: \${isTest ? 'بله' : 'خیر/نامشخص'}',
-      'حجم کل: \$totalText',
-      'حجم باقی‌مانده: \$remainingText',
-      'حجم پلن: \${_supportField(data, 'plan_volume_gb')} GB',
-      'حجم تمدید اخیر: \${_supportField(data, 'last_renew_gb')} GB',
-      'حجم چرخه: \${_supportField(data, 'volume_cycle_gb')} GB',
-      'حجم نمایشی چرخه: \${_supportField(data, 'display_total_gb')} GB',
-      'درصد مصرف چرخه: \${_supportField(data, 'used_cycle_percent')}%',
-      'چرخه مصرف تأییدشده توسط سرور: \${cycleKnown ? 'بله' : 'خیر/نامشخص'}',
-      'اعتبار زمانی باقی‌مانده: \${_supportField(data, 'expire_days')}',
-      'هشدار نزدیک اتمام حجم: \${_supportField(data, 'should_warn_volume')}',
+      'وضعیت اشتراک: ${_hasActiveSubscription(data) ? 'فعال/قابل استفاده' : 'غیرفعال یا نامشخص'}',
+      'وضعیت پاسخ سرور: ${_supportField(data, 'status')}',
+      'وجود اشتراک در API: ${_supportField(data, 'has_subscription')}',
+      'شناسه پلن: ${_supportField(data, 'plan_key')}',
+      'اشتراک آزمایشی: ${isTest ? 'بله' : 'خیر/نامشخص'}',
+      'حجم کل: $totalText',
+      'حجم باقی‌مانده: $remainingText',
+      'حجم پلن: ${_supportField(data, 'plan_volume_gb')} GB',
+      'حجم تمدید اخیر: ${_supportField(data, 'last_renew_gb')} GB',
+      'حجم چرخه: ${_supportField(data, 'volume_cycle_gb')} GB',
+      'حجم نمایشی چرخه: ${_supportField(data, 'display_total_gb')} GB',
+      'درصد مصرف چرخه: ${_supportField(data, 'used_cycle_percent')}%',
+      'چرخه مصرف تأییدشده توسط سرور: ${cycleKnown ? 'بله' : 'خیر/نامشخص'}',
+      'اعتبار زمانی باقی‌مانده: ${_supportField(data, 'expire_days')}',
+      'هشدار نزدیک اتمام حجم: ${_supportField(data, 'should_warn_volume')}',
     ];
   }
 
@@ -1506,19 +1506,19 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         : selected.ping.toString() + ' ms';
     return [
       'JET VPN — گزارش فنی پشتیبانی',
-      'زمان محلی: \${DateTime.now().toIso8601String()}',
-      'نسخه: \$appVersion | Build: \$appVersionCode | Channel: \$apkChannel',
-      'سیستم‌عامل: \${Platform.operatingSystem} | \${Platform.operatingSystemVersion}',
-      'حساب: \${_maskSupportUsername(savedUser ?? userData?['username']?.toString())}',
-      'وضعیت اتصال: \$connectionState',
-      'وضعیت هسته: \${v2rayStatus.state ?? 'نامشخص'}',
-      'اتصال تأییدشده: \${_connectionVerified ? 'بله' : 'خیر'}',
-      'حالت اتصال: \${connectionModeSmart ? 'هوشمند' : 'دستی'}',
-      'حالت تونل: \$tunnelMode',
-      'سرور منتخب: \${selected?.name ?? 'انتخاب نشده'}',
-      'پروتکل/پورت: \$selectedProtocolPort',
-      'پینگ سرور منتخب: \$selectedPing',
-      'پینگ اتصال فعال: \${activePing >= 0 ? '\$activePing ms' : 'نامشخص'}',
+      'زمان محلی: ${DateTime.now().toIso8601String()}',
+      'نسخه: $appVersion | Build: $appVersionCode | Channel: $apkChannel',
+      'سیستم‌عامل: ${Platform.operatingSystem} | ${Platform.operatingSystemVersion}',
+      'حساب: ${_maskSupportUsername(savedUser ?? userData?['username']?.toString())}',
+      'وضعیت اتصال: $connectionState',
+      'وضعیت هسته: ${v2rayStatus.state ?? 'نامشخص'}',
+      'اتصال تأییدشده: ${_connectionVerified ? 'بله' : 'خیر'}',
+      'حالت اتصال: ${connectionModeSmart ? 'هوشمند' : 'دستی'}',
+      'حالت تونل: $tunnelMode',
+      'سرور منتخب: ${selected?.name ?? 'انتخاب نشده'}',
+      'پروتکل/پورت: $selectedProtocolPort',
+      'پینگ سرور منتخب: $selectedPing',
+      'پینگ اتصال فعال: ${activePing >= 0 ? '$activePing ms' : 'نامشخص'}',
       '--- گزارش اشتراک ---',
       ..._buildSubscriptionDiagnosticLines(),
       '--- رویدادهای اخیر اتصال ---',
@@ -3776,7 +3776,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                         'device_id': deviceId,
                                         'subject': s,
                                         'body': includeDiagnostics
-                                            ? '$b\n\n\${_buildSupportDiagnosticReport(maxLogLines: 25)}'
+                                            ? '$b\n\n${_buildSupportDiagnosticReport(maxLogLines: 25)}'
                                             : b,
                                         if ((_userController.text.trim().isNotEmpty
                                                 ? _userController.text.trim()
@@ -5421,7 +5421,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   Future<void> _pingAllServers({bool allowFallbackSwitch = true}) async {
     if (serverList.isEmpty || isPingingAll) return;
     final targets = List<ServerModel>.from(serverList);
-    _connLog('ping started servers=\${targets.length} mode=\${connectionModeSmart ? 'smart' : 'manual'}');
+    _connLog('ping started servers=${targets.length} mode=${connectionModeSmart ? 'smart' : 'manual'}');
     if (mounted) setState(() => isPingingAll = true);
 
     try {
@@ -5434,7 +5434,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       if (!mounted) return;
 
       final tcpAlive = targets.where((server) => server.ping > 0).toList();
-      _connLog('ping TCP complete alive=\${tcpAlive.length}/\${targets.length}');
+      _connLog('ping TCP complete alive=${tcpAlive.length}/${targets.length}');
 
       // مرحله ۲: سنجش تأخیر واقعی از هسته Xray برای سرورهای دارای TCP.
       if (tcpAlive.isNotEmpty) {
@@ -5450,16 +5450,16 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       try {
         await _preferLastServerOrFallback(allowFallbackSwitch: allowFallbackSwitch);
       } catch (e) {
-        _connLog('ping selection persistence failed: \$e');
+        _connLog('ping selection persistence failed: $e');
       }
 
       final alive = serverList.where((server) => server.ping > 0).toList();
       final best = alive.isEmpty
           ? 'none'
-          : '\${alive.reduce((a, b) => a.ping <= b.ping ? a : b).name}';
-      _connLog('ping finished alive=\${alive.length}/\${serverList.length} best=\$best');
+          : '${alive.reduce((a, b) => a.ping <= b.ping ? a : b).name}';
+      _connLog('ping finished alive=${alive.length}/${serverList.length} best=$best');
     } catch (e) {
-      _connLog('ping failed: \${e.runtimeType}: \$e');
+      _connLog('ping failed: ${e.runtimeType}: $e');
       if (mounted) {
         _showToast('آزمون پینگ با خطا روبه‌رو شد؛ گزارش فنی را برای پشتیبانی ارسال کن', isError: true);
       }
@@ -8695,7 +8695,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'نسخه $appVersion (Build $appVersionCode) · \${Platform.operatingSystem} · \${connectionModeSmart ? 'هوشمند' : 'دستی'}',
+                          'نسخه $appVersion (Build $appVersionCode) · ${Platform.operatingSystem} · ${connectionModeSmart ? 'هوشمند' : 'دستی'}',
                           style: const TextStyle(color: Colors.white38, fontSize: 9.5),
                         ),
                       ],

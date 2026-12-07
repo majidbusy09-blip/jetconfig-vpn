@@ -517,7 +517,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   late Animation<double> _pulseAnimation;
   late AnimationController _rotateController;
 
-  /// استایل انیمیشن دکمه تم جت: 0 مدارنئون (پسند قبلی) | 1 حلقه‌پالس | 2 رادار | 3 دوحلقه
+  /// استایل انیمیشن دکمه تم جت: 0 مدار نئون اصلی | 1 تنفس نئون | 2 جرقه مداری | 3 جریان انرژی
   int _jetAnimStyle = 0;
 
   bool isLoading = false;
@@ -7124,7 +7124,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         onTap: _toggleConnect,
         onLongPress: () {
           setState(() => _jetAnimStyle = (_jetAnimStyle + 1) % 4);
-          const names = ['مدار نئون (پسند قبلی)', 'حلقه پالس', 'رادار چرخشی', 'دو حلقه مخالف'];
+          const names = ['مدار نئون اصلی', 'تنفس نئون', 'جرقه مداری', 'جریان انرژی'];
           _showToast('انیمیشن: ${names[_jetAnimStyle]}');
         },
         child: AnimatedBuilder(
@@ -7201,73 +7201,75 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 ),
               ));
             } else if (style == 1) {
-              // مدل ۱: حلقه‌های پالسی گسترش‌یابنده
-              final p = _pulseAnimation.value;
-              for (final scale in [0.72, 0.86, 1.0]) {
-                final s = scale * (0.92 + (p - 0.96) * 0.35);
-                fx.add(Container(
-                  width: outer * s.clamp(0.7, 1.08),
-                  height: outer * s.clamp(0.7, 1.08),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: neon.withOpacity(isConnecting ? 0.55 : (isConnected ? 0.35 : 0.18)),
-                      width: isConnecting ? 2.4 : 1.6,
-                    ),
-                  ),
-                ));
-              }
-            } else if (style == 2) {
-              // مدل ۲: رادار / جاروب چرخشی
-              fx.add(Transform.rotate(
-                angle: angle,
-                child: Container(
-                  width: outer - 6,
-                  height: outer - 6,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: SweepGradient(
-                      colors: [
-                        Colors.transparent,
-                        neon.withOpacity(isConnecting ? 0.55 : 0.28),
-                        neon2.withOpacity(isConnecting ? 0.35 : 0.14),
-                        Colors.transparent,
-                      ],
-                      stops: const [0.0, 0.18, 0.42, 1.0],
-                    ),
-                  ),
-                ),
-              ));
+              // مدل ۱: تنفس نئون — یک حلقه نرم با تغییر آرام نور و اندازه
+              final breath = ((_pulseAnimation.value - 0.96) / 0.11).clamp(0.0, 1.0);
+              final ringScale = 0.96 + breath * 0.035;
               fx.add(Container(
-                width: outer - 14,
-                height: outer - 14,
+                width: outer * ringScale,
+                height: outer * ringScale,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  border: Border.all(color: neon.withOpacity(0.28), width: 1.2),
+                  border: Border.all(
+                    color: neon.withOpacity((isConnecting ? 0.58 : 0.22) + breath * 0.16),
+                    width: isConnecting ? 2.2 : 1.6,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: neon.withOpacity((isConnecting ? 0.24 : 0.10) + breath * 0.10),
+                      blurRadius: 18 + breath * 10,
+                      spreadRadius: 1,
+                    ),
+                  ],
+                ),
+              ));
+            } else if (style == 2) {
+              // مدل ۲: جرقه مداری — حرکت نقطه‌های نورانی روی یک مدار باریک
+              fx.add(Container(
+                width: outer - 10,
+                height: outer - 10,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: neon.withOpacity(0.20), width: 1.1),
+                ),
+              ));
+              fx.add(Transform.rotate(
+                angle: angle * 1.35,
+                child: CustomPaint(
+                  size: const Size(outer, outer),
+                  painter: _OrbitDotsPainter(
+                    color: neon.withOpacity(isConnecting ? 1.0 : 0.82),
+                    color2: neon2.withOpacity(isConnecting ? 0.82 : 0.62),
+                  ),
                 ),
               ));
             } else {
-              // مدل ۳: دو حلقه خلاف جهت
+              // مدل ۳: جریان انرژی — جاروب رنگی آرام روی حلقه بیرونی
               fx.add(Transform.rotate(
-                angle: angle,
+                angle: angle * 0.72,
                 child: Container(
                   width: outer - 8,
                   height: outer - 8,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    border: Border.all(color: neon.withOpacity(0.55), width: 2.2),
+                    gradient: SweepGradient(
+                      colors: [
+                        Colors.transparent,
+                        neon.withOpacity(isConnecting ? 0.50 : 0.25),
+                        neon2.withOpacity(isConnecting ? 0.38 : 0.18),
+                        Colors.transparent,
+                      ],
+                      stops: const [0.0, 0.24, 0.48, 1.0],
+                    ),
+                    border: Border.all(color: neon.withOpacity(0.18), width: 1.0),
                   ),
                 ),
               ));
-              fx.add(Transform.rotate(
-                angle: angleRev,
-                child: Container(
-                  width: outer - 28,
-                  height: outer - 28,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: neon2.withOpacity(0.5), width: 1.8),
-                  ),
+              fx.add(Container(
+                width: outer - 18,
+                height: outer - 18,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: neon2.withOpacity(0.24), width: 1.0),
                 ),
               ));
             }
@@ -7504,9 +7506,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 borderRadius: BorderRadius.circular(8),
                 child: Image.network(
                   appLogoUrl,
-                  width: 28,
-                  height: 28,
-                  fit: BoxFit.cover,
+                  width: 38,
+                  height: 38,
+                  fit: BoxFit.contain,
                   errorBuilder: (_, __, ___) => Icon(Icons.rocket_launch_rounded, color: t.accent),
                 ),
               ),
@@ -8950,32 +8952,23 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                       ),
                       ListTile(
                         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                        leading: Icon(
-                          (_hasActiveSubscription() && userData?['is_test_service'] != true)
-                              ? Icons.autorenew_rounded
-                              : Icons.shopping_bag_rounded,
-                          color: const Color(0xFF00E5FF),
+                        leading: const Icon(Icons.shopping_cart_rounded, color: Color(0xFF00E5FF)),
+                        title: const Text(
+                          'خرید و تمدید',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
                         ),
-                        title: Text(
-                          (_hasActiveSubscription() && userData?['is_test_service'] != true)
-                              ? 'تمدید اشتراک'
-                              : 'خرید اشتراک',
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
-                        ),
-                        subtitle: Text(
-                          (_hasActiveSubscription() && userData?['is_test_service'] != true)
-                              ? 'هر زمان خواستی همین سرویس را تمدید کن'
-                              : 'انتخاب بسته و فعال‌سازی فوری',
-                          style: const TextStyle(color: Colors.white54, fontSize: 11),
+                        subtitle: const Text(
+                          'خرید بسته جدید یا تمدید سرویس فعلی',
+                          style: TextStyle(color: Colors.white54, fontSize: 11),
                         ),
                         trailing: const Icon(Icons.chevron_left, color: Colors.white38),
                         onTap: () {
                           Navigator.pop(ctx);
-                          if (_hasActiveSubscription() && userData?['is_test_service'] != true) {
-                            _openRenewPlans();
-                          } else {
-                            _openPurchasePlans();
-                          }
+                          _openShopCenter(
+                            preferRenew: _hasActiveSubscription() &&
+                                userData?['is_test_service'] != true &&
+                                _shouldShowRenewInBot(),
+                          );
                         },
                       ),
                       ListTile(
@@ -9475,7 +9468,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 ],
               ),
             ),
-          const SizedBox(height: 6),
+          SizedBox(height: jet ? 16 : 11),
           _buildConnectWithTraffic(),
           const SizedBox(height: 6),
           // وضعیت + IP فشرده زیر دکمه (کارت جدا حذف شد تا خرید بالاتر دیده شود)

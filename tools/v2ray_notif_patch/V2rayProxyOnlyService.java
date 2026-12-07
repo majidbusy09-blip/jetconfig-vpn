@@ -96,7 +96,8 @@ public class V2rayProxyOnlyService extends Service implements V2rayServicesListe
             }
             V2rayCoreManager.getInstance().stopCore();
             AppConfigs.V2RAY_CONFIG = null;
-        }             V2rayCoreManager.getInstance().updateNotificationText("در حال اندازه‌گیری پینگ...");
+        } else if (startCommand.equals(AppConfigs.V2RAY_SERVICE_COMMANDS.MEASURE_DELAY)) {
+            V2rayCoreManager.getInstance().updateNotificationText("در حال اندازه‌گیری پینگ...");
             new Thread(() -> {
                 try {
                     Long delay = V2rayCoreManager.getInstance().getConnectedV2rayServerDelay();

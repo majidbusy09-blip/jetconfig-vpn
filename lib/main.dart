@@ -7502,14 +7502,27 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           title: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.network(
-                  appLogoUrl,
-                  width: 38,
-                  height: 38,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => Icon(Icons.rocket_launch_rounded, color: t.accent),
+              Container(
+                width: 42,
+                height: 42,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: t.accent.withOpacity(0.32), width: 1),
+                  boxShadow: [
+                    BoxShadow(color: t.accent.withOpacity(0.14), blurRadius: 10, spreadRadius: 1),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(
+                    appLogoUrl,
+                    width: 36,
+                    height: 36,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => Icon(Icons.rocket_launch_rounded, color: t.accent, size: 25),
+                  ),
                 ),
               ),
               const SizedBox(width: 8),

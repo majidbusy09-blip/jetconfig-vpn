@@ -7202,7 +7202,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               ));
             } else if (style == 1) {
               // مدل ۱: تنفس نئون — یک حلقه نرم با تغییر آرام نور و اندازه
-              final breath = ((_pulseAnimation.value - 0.96) / 0.11).clamp(0.0, 1.0);
+              final breath = ((_pulseAnimation.value - 0.96) / 0.11).clamp(0.0, 1.0).toDouble();
               final ringScale = 0.96 + breath * 0.035;
               fx.add(Container(
                 width: outer * ringScale,

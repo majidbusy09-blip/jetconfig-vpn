@@ -42,7 +42,7 @@ if ! grep -q 'updateNotificationText(notificationText)' "$PX" 2>/dev/null; then
   ok=0
 fi
 if [ "$ok" = "1" ]; then
-  echo "PATCH OK — user-initiated disconnect Extra gated"
+  echo "PATCH OK — notification disconnect and ping actions verified"
 else
   echo "PATCH FAILED verification"
   exit 1

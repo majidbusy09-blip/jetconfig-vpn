@@ -7521,6 +7521,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                     width: 36,
                     height: 36,
                     fit: BoxFit.contain,
+                    loadingBuilder: (context, child, progress) {
+                      if (progress == null) return child;
+                      return Icon(Icons.rocket_launch_rounded, color: t.accent, size: 25);
+                    },
                     errorBuilder: (_, __, ___) => Icon(Icons.rocket_launch_rounded, color: t.accent, size: 25),
                   ),
                 ),

@@ -28,6 +28,19 @@ if ! grep -q 'USER_INITIATED_DISCONNECT' "$PX" 2>/dev/null; then
   echo "WARNING: USER_INITIATED_DISCONNECT missing in ProxyOnly service"
   ok=0
 fi
+
+if ! grep -q 'addAction(0, "پینگ"' "$TARGET" 2>/dev/null; then
+  echo "WARNING: notification ping action missing in CoreManager"
+  ok=0
+fi
+if ! grep -q 'updateNotificationText(notificationText)' "$VPN" 2>/dev/null; then
+  echo "WARNING: notification ping result is not written in VPN service"
+  ok=0
+fi
+if ! grep -q 'updateNotificationText(notificationText)' "$PX" 2>/dev/null; then
+  echo "WARNING: notification ping result is not written in ProxyOnly service"
+  ok=0
+fi
 if [ "$ok" = "1" ]; then
   echo "PATCH OK — user-initiated disconnect Extra gated"
 else

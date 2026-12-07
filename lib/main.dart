@@ -9377,8 +9377,6 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           SizedBox(height: jet ? 5 : 7),
           _buildConnectionModeSwitch(),
           SizedBox(height: jet ? 5 : 7),
-          _buildTunnelModeSwitch(),
-          SizedBox(height: jet ? 5 : 7),
           // Phase 4: کارت سرور مدرن (نام + پینگ + رفرش) — منطق قبلی حفظ شده
           if (!connectionModeSmart)
             Container(
@@ -9504,6 +9502,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               style: TextStyle(color: t.accent, fontSize: 12, fontWeight: FontWeight.w600),
             ),
           ],
+          // انتخاب حالت تونل زیر کنترل اصلی اتصال قرار می‌گیرد تا دکمه اتصال در اولویت بصری باشد.
+          _buildTunnelModeSwitch(),
+          SizedBox(height: jet ? 5 : 7),
           if (userData != null && _showDashboardShopCards() && !_hasActiveSubscription()) ...[
             const SizedBox(height: 10),
             Container(

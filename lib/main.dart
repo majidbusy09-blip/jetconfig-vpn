@@ -519,6 +519,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
   /// استایل انیمیشن دکمه تم جت: 0 مدار نئون اصلی | 1 تنفس نئون | 2 جرقه مداری | 3 جریان انرژی
   int _jetAnimStyle = 0;
+  /// تب اصلی انتخاب‌شده در نوار پایین
+  int _mainTabIndex = 0;
 
   bool isLoading = false;
   /// توکن فاکتور در انتظار تأیید (پولینگ بعد از پرداخت)

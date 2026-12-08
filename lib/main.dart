@@ -24,8 +24,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.0';
-const int appVersionCode = 300;
+const String appVersion = 'v2.6.1';
+const int appVersionCode = 301;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -2676,6 +2676,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   Future<void> _clearActiveSession(SharedPreferences prefs, {bool stopVpn = false}) async {
+    _mainTabIndex = 0;
     await prefs.remove('saved_username');
     await prefs.remove('saved_password');
     await prefs.remove('last_server_id');
@@ -7491,153 +7492,470 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     );
   }
 
+  /// فاصله افقی ایده‌آل نسبت به عرض گوشی (بدون شلوغی / بدون حاشیه زیاد)
+  double _idealHPad(BuildContext context) {
+    final w = MediaQuery.sizeOf(context).width;
+    if (w < 340) return 10;
+    if (w < 380) return 12;
+    if (w > 430) return 18;
+    return 14;
+  }
+
+  /// اندازه هدف برای کارت‌های داشبورد روی موبایل
+  double _idealContentMaxWidth(BuildContext context) {
+    final w = MediaQuery.sizeOf(context).width;
+    // بیشتر گوشی‌ها؛ از عرض بیش‌ازحد تبلت جلوگیری می‌کند
+    return w >= 500 ? 460 : w;
+  }
+
+  Widget _buildMainBody(BuildContext context) {
+    final t = ui;
+    if (isLoading) {
+      return Center(child: CircularProgressIndicator(color: t.accent));
+    }
+    if (savedUser == null || userData == null) {
+      return _buildLoginView();
+    }
+    switch (_mainTabIndex) {
+      case 1:
+        return _buildShopTab(context);
+      case 2:
+        return _buildSupportTab(context);
+      case 3:
+        return _buildMyConfigSkeletonTab(context);
+      case 0:
+      default:
+        return _buildDashboardView();
+    }
+  }
+
+  Widget _buildShopTab(BuildContext context) {
+    final t = ui;
+    final pad = _idealHPad(context);
+    final canShop = savedUser != null && userData != null;
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: _idealContentMaxWidth(context)),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(pad, 12, pad, 20),
+            children: [
+              Text('فروشگاه', textAlign: TextAlign.center,
+                  style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 6),
+              Text(
+                'خرید اشتراک جدید یا تمدید سرویس فعلی — همان مسیر امن قبلی',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: t.muted, fontSize: 12, height: 1.35),
+              ),
+              const SizedBox(height: 16),
+              if (!canShop)
+                Text('ابتدا وارد حساب شوید.', textAlign: TextAlign.center, style: TextStyle(color: t.muted))
+              else ...[
+                if (_hasActiveSubscription() &&
+                    userData?['is_test_service'] != true &&
+                    _shouldShowRenewInBot()) ...[
+                  _buildDashboardActionTile(
+                    title: 'تمدید داخل برنامه',
+                    subtitle: 'ادامه همین سرویس · سریع',
+                    icon: Icons.autorenew_rounded,
+                    color: const Color(0xFF00C853),
+                    onTap: isLoading ? null : _openRenewPlans,
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                _buildDashboardActionTile(
+                  title: 'خرید اشتراک جدید',
+                  subtitle: 'انتخاب بسته و فعال‌سازی',
+                  icon: Icons.shopping_bag_rounded,
+                  color: const Color(0xFF00B8D4),
+                  onTap: isLoading ? null : _openPurchasePlans,
+                ),
+                const SizedBox(height: 10),
+                _buildDashboardActionTile(
+                  title: 'مرکز خرید و تمدید',
+                  subtitle: 'همان سبد هوشمند قبلی',
+                  icon: Icons.storefront_rounded,
+                  color: t.accent,
+                  onTap: isLoading
+                      ? null
+                      : () => _openShopCenter(
+                            preferRenew: _hasActiveSubscription() && _shouldShowRenewInBot(),
+                          ),
+                ),
+                if (userData?['can_claim_test'] == true) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFFFC107),
+                      side: const BorderSide(color: Color(0xFFFFC107)),
+                      minimumSize: const Size(double.infinity, 46),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: isLoading ? null : _claimFreeTest,
+                    icon: const Icon(Icons.card_giftcard_rounded, size: 18),
+                    label: const Text('دریافت تست رایگان', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                ],
+                if (_needsShopAttention()) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.orangeAccent.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.orangeAccent.withOpacity(0.35)),
+                    ),
+                    child: const Text(
+                      'سرویس شما نیاز به تمدید یا خرید دارد.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.w600, fontSize: 12.5),
+                    ),
+                  ),
+                ],
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSupportTab(BuildContext context) {
+    final t = ui;
+    final pad = _idealHPad(context);
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: _idealContentMaxWidth(context)),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(pad, 12, pad, 20),
+            children: [
+              Text('پشتیبانی', textAlign: TextAlign.center,
+                  style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 6),
+              Text(
+                'تیکت داخل اپ یا ارتباط از طریق ربات تلگرام',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: t.muted, fontSize: 12, height: 1.35),
+              ),
+              const SizedBox(height: 16),
+              _buildDashboardActionTile(
+                title: 'ثبت تیکت / پیام‌ها',
+                subtitle: 'پشتیبانی داخل برنامه',
+                icon: Icons.support_agent_rounded,
+                color: t.success,
+                onTap: _openSupportTicketsSheet,
+              ),
+              const SizedBox(height: 10),
+              _buildDashboardActionTile(
+                title: 'ربات تلگرام',
+                subtitle: 'JetConfig1bot',
+                icon: Icons.telegram,
+                color: const Color(0xFF29B6F6),
+                onTap: () => _openTelegram(telegramBotUrl),
+              ),
+              const SizedBox(height: 10),
+              _buildDashboardActionTile(
+                title: 'کانال اطلاع‌رسانی',
+                subtitle: 'اخبار و آموزش',
+                icon: Icons.campaign_rounded,
+                color: t.accent,
+                onTap: () => _openTelegram(telegramChannelUrl),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMyConfigSkeletonTab(BuildContext context) {
+    final t = ui;
+    final pad = _idealHPad(context);
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: _idealContentMaxWidth(context)),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(pad, 20, pad, 20),
+            children: [
+              Icon(Icons.hub_rounded, size: 48, color: t.accent.withOpacity(0.85)),
+              const SizedBox(height: 12),
+              Text(
+                'کانفیگ‌های من',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                decoration: BoxDecoration(
+                  color: t.card,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: t.accent.withOpacity(0.28)),
+                ),
+                child: Text(
+                  'به‌زودی می‌توانید لینک اشتراک یا کانفیگ شخصی را اینجا اضافه کنید و مدیریت کنید.\n\n'
+                  'فعلاً از ورود با نام کاربری JET یا اشتراک‌های همین حساب استفاده کنید.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.45),
+                ),
+              ),
+              const SizedBox(height: 14),
+              if (savedUser != null)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: t.accent,
+                    side: BorderSide(color: t.accent.withOpacity(0.5)),
+                    minimumSize: const Size(double.infinity, 46),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: _showProfilesSheet,
+                  icon: const Icon(Icons.people_alt_rounded, size: 18),
+                  label: const Text('مدیریت اشتراک‌های همین حساب', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPhaseABottomBar(BuildContext context) {
+    final t = ui;
+    final loggedIn = savedUser != null && userData != null;
+    if (!loggedIn) return const SizedBox.shrink();
+
+    Widget item({
+      required int index,
+      required IconData icon,
+      required String label,
+      bool prominent = false,
+      bool badge = false,
+    }) {
+      final selected = _mainTabIndex == index;
+      final color = selected ? t.accent : t.muted;
+      return Expanded(
+        child: InkWell(
+          onTap: () {
+            if (_mainTabIndex == index) return;
+            setState(() => _mainTabIndex = index);
+          },
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: prominent ? 6 : 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: EdgeInsets.all(prominent ? 8 : 4),
+                      decoration: BoxDecoration(
+                        color: selected && prominent ? t.accent.withOpacity(0.16) : Colors.transparent,
+                        borderRadius: BorderRadius.circular(14),
+                        border: selected && prominent
+                            ? Border.all(color: t.accent.withOpacity(0.35))
+                            : null,
+                      ),
+                      child: Icon(icon, size: prominent ? 26 : 22, color: color),
+                    ),
+                    if (badge)
+                      Positioned(
+                        right: -2,
+                        top: -2,
+                        child: Container(
+                          width: 9,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            color: Colors.orangeAccent,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: t.bg, width: 1),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: prominent ? 11 : 10,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Material(
+      color: t.card.withOpacity(0.96),
+      elevation: 10,
+      child: SafeArea(
+        top: false,
+        child: Container(
+          height: 62,
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: t.accent.withOpacity(0.18))),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              // در RTL: ترتیب children از راست به چپ رسم می‌شود
+              // می‌خواهیم از راست به چپ: خانه | فروشگاه | پشتیبانی | کانفیگ
+              item(index: 0, icon: Icons.home_rounded, label: 'خانه', prominent: true),
+              item(
+                index: 1,
+                icon: Icons.storefront_rounded,
+                label: 'فروشگاه',
+                badge: _needsShopAttention(),
+              ),
+              item(index: 2, icon: Icons.support_agent_rounded, label: 'پشتیبانی'),
+              item(index: 3, icon: Icons.hub_outlined, label: 'کانفیگ من'),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPhaseAAppBarTitle(BuildContext context) {
+    final t = ui;
+    // Row در RTL: فرزند اول سمت راست صفحه است
+    return Row(
+      children: [
+        // راست: اعلان + اشتراک‌ها
+        IconButton(
+          tooltip: 'اعلان‌ها',
+          visualDensity: VisualDensity.compact,
+          onPressed: (savedUser == null) ? null : _openNotificationsCenter,
+          icon: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Icon(Icons.notifications_none_rounded, color: t.accent, size: 22),
+              if (_notifUnread > 0)
+                Positioned(
+                  right: -3,
+                  top: -3,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: Colors.redAccent,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    constraints: const BoxConstraints(minWidth: 14),
+                    child: Text(
+                      _notifUnread > 9 ? '9+' : '$_notifUnread',
+                      style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (savedUser != null || profiles.isNotEmpty)
+          IconButton(
+            tooltip: 'اشتراک‌ها',
+            visualDensity: VisualDensity.compact,
+            onPressed: _showProfilesSheet,
+            icon: Icon(Icons.people_alt_rounded, color: t.accent, size: 21),
+          ),
+        // وسط: برند
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    padding: const EdgeInsets.all(2.5),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: t.accent.withOpacity(0.32), width: 1),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(7),
+                      child: Image.network(
+                        appLogoUrl,
+                        width: 28,
+                        height: 28,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) =>
+                            Icon(Icons.rocket_launch_rounded, color: t.accent, size: 20),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Flexible(
+                    child: Text(
+                      'JET VPN',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: t.text,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 15.5,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                appVersion,
+                style: TextStyle(color: t.muted, fontSize: 9.5, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
+        // چپ: همبرگری = تنظیمات
+        IconButton(
+          tooltip: 'منو / تنظیمات',
+          visualDensity: VisualDensity.compact,
+          onPressed: _openSettings,
+          icon: Icon(Icons.menu_rounded, color: t.accent, size: 24),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = ui;
+    final loggedIn = savedUser != null && userData != null;
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: t.bg,
         appBar: AppBar(
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(11),
-                  border: Border.all(color: t.accent.withOpacity(0.32), width: 1),
-                  boxShadow: [
-                    BoxShadow(color: t.accent.withOpacity(0.14), blurRadius: 10, spreadRadius: 1),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.network(
-                    appLogoUrl,
-                    width: 36,
-                    height: 36,
-                    fit: BoxFit.contain,
-                    loadingBuilder: (context, child, progress) {
-                      if (progress == null) return child;
-                      return Icon(Icons.rocket_launch_rounded, color: t.accent, size: 25);
-                    },
-                    errorBuilder: (_, __, ___) => Icon(Icons.rocket_launch_rounded, color: t.accent, size: 25),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              const Text('JET VPN', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.5)),
-            ],
-          ),
-          centerTitle: true,
+          automaticallyImplyLeading: false,
+          titleSpacing: 4,
+          title: _buildPhaseAAppBarTitle(context),
+          centerTitle: false,
           backgroundColor: Colors.transparent,
           elevation: 0,
-          actions: [
-            // سبد هوشمند
-            IconButton(
-              tooltip: 'خرید و تمدید',
-              onPressed: (savedUser == null || userData == null)
-                  ? null
-                  : () => _openShopCenter(preferRenew: _hasActiveSubscription() && _shouldShowRenewInBot()),
-              icon: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Icon(Icons.shopping_cart_rounded, color: t.accent, size: 22),
-                  if (savedUser != null && userData != null && _needsShopAttention())
-                    Positioned(
-                      right: -2,
-                      top: -2,
-                      child: Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          color: Colors.orangeAccent,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: t.bg, width: 1.2),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            // مرکز اعلان‌ها
-            IconButton(
-              tooltip: 'اعلان‌ها',
-              onPressed: (savedUser == null) ? null : _openNotificationsCenter,
-              icon: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Icon(Icons.notifications_none_rounded, color: t.accent, size: 22),
-                  if (_notifUnread > 0)
-                    Positioned(
-                      right: -3,
-                      top: -3,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: Colors.redAccent,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        constraints: const BoxConstraints(minWidth: 14),
-                        child: Text(
-                          _notifUnread > 9 ? '9+' : '$_notifUnread',
-                          style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            IconButton(
-              icon: Icon(Icons.settings_rounded, color: t.accent, size: 21),
-              tooltip: 'تنظیمات',
-              onPressed: _openSettings,
-            ),
-            if (savedUser != null || profiles.isNotEmpty)
-              IconButton(
-                icon: Icon(Icons.people_alt_rounded, color: t.accent, size: 20),
-                tooltip: 'اشتراک‌ها',
-                onPressed: _showProfilesSheet,
-              ),
-            if (savedUser != null)
-              IconButton(
-                icon: isRefreshingServers
-                    ? SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: t.accent),
-                      )
-                    : Icon(Icons.sync_rounded, color: t.accent, size: 20),
-                tooltip: 'بروزرسانی سرورها',
-                onPressed: isRefreshingServers
-                    ? null
-                    : () => _fetchUserData(savedUser!, savedPass ?? '', isManualRefresh: true),
-              ),
-            if (savedUser != null)
-              IconButton(
-                icon: const Icon(Icons.logout_rounded, color: Colors.redAccent, size: 19),
-                tooltip: 'خروج از نشست فعلی',
-                onPressed: () async {
-                  final prefs = await SharedPreferences.getInstance();
-                  await _clearActiveSession(prefs, stopVpn: true);
-                  if (mounted) {
-                    _userController.clear();
-                    _passController.clear();
-                  }
-                },
-              ),
-          ],
         ),
         body: Stack(
           fit: StackFit.expand,
           children: [
             if (isJetTheme) ...[
-              // پس‌زمینه ملایم بدون هاله مات چشم‌گیر
               const DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -7652,13 +7970,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 ),
               ),
             ],
-            isLoading
-                ? Center(child: CircularProgressIndicator(color: t.accent))
-                : (savedUser == null || userData == null)
-                    ? _buildLoginView()
-                    : _buildDashboardView(),
+            _buildMainBody(context),
           ],
         ),
+        bottomNavigationBar: loggedIn ? _buildPhaseABottomBar(context) : null,
       ),
     );
   }
@@ -9319,10 +9634,11 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     // برای صفحه‌های کوتاه: scaleDown تا اسکرول کمتر شود
     return LayoutBuilder(
       builder: (context, constraints) {
+        final hPad = _idealHPad(context);
         return SingleChildScrollView(
-          padding: EdgeInsets.symmetric(horizontal: 14, vertical: jet ? 2 : 4),
+          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: jet ? 2 : 4),
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            constraints: BoxConstraints(minHeight: constraints.maxHeight, maxWidth: _idealContentMaxWidth(context)),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

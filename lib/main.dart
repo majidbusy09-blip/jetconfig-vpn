@@ -24,8 +24,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.1';
-const int appVersionCode = 301;
+const String appVersion = 'v2.6.2';
+const int appVersionCode = 302;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -519,6 +519,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
   /// استایل انیمیشن دکمه تم جت: 0 مدار نئون اصلی | 1 تنفس نئون | 2 جرقه مداری | 3 جریان انرژی
   int _jetAnimStyle = 0;
+
   /// تب اصلی انتخاب‌شده در نوار پایین
   int _mainTabIndex = 0;
 
@@ -6543,35 +6544,53 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }) {
     final t = ui;
     final Color fg = filled ? const Color(0xFF0A0E1A) : color;
+    // فاز B: ظاهر شیشه‌ای ملایم بدون تغییر منطق
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         child: Ink(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(18),
             gradient: filled
                 ? LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [color, Color.lerp(color, Colors.black, 0.18)!],
+                    colors: [
+                      color.withOpacity(0.92),
+                      Color.lerp(color, const Color(0xFF0B1020), 0.28)!,
+                      color.withOpacity(0.75),
+                    ],
+                    stops: const [0.0, 0.55, 1.0],
                   )
-                : null,
-            color: filled ? null : t.card,
+                : LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Colors.white.withOpacity(0.07),
+                      t.card.withOpacity(0.88),
+                      Colors.white.withOpacity(0.03),
+                    ],
+                  ),
             border: Border.all(
-              color: color.withOpacity(filled ? 0.85 : 0.45),
-              width: filled ? 0 : 1.2,
+              color: color.withOpacity(filled ? 0.55 : 0.38),
+              width: 1.1,
             ),
-            boxShadow: filled
-                ? [
-                    BoxShadow(
-                      color: color.withOpacity(0.28),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ]
-                : null,
+            boxShadow: [
+              BoxShadow(
+                color: color.withOpacity(filled ? 0.26 : 0.12),
+                blurRadius: filled ? 16 : 10,
+                offset: const Offset(0, 5),
+              ),
+              if (filled)
+                BoxShadow(
+                  color: Colors.white.withOpacity(0.06),
+                  blurRadius: 0,
+                  offset: const Offset(0, 1),
+                  spreadRadius: 0,
+                ),
+            ],
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -7535,6 +7554,20 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     final t = ui;
     final pad = _idealHPad(context);
     final canShop = savedUser != null && userData != null;
+    final hasActive = canShop && _hasActiveSubscription();
+    final isTest = canShop && (userData?['is_test_service'] == true || _isTestUsername(userData));
+    final needRenew = hasActive && !isTest && _shouldShowRenewInBot();
+    final String shopTitle = needRenew
+        ? 'تمدید اشتراک'
+        : (hasActive ? 'خرید و تمدید' : 'خرید اشتراک');
+    final String shopSubtitle = needRenew
+        ? 'سرویس فعلی را ادامه بده تا قطع نشود'
+        : (hasActive
+            ? 'تمدید سرویس فعلی یا انتخاب پلن جدید'
+            : 'پلن مناسب را انتخاب کن و همان لحظه فعال شود');
+    final Color shopColor = needRenew ? const Color(0xFF00C853) : t.accent;
+    final IconData shopIcon = needRenew ? Icons.autorenew_rounded : Icons.storefront_rounded;
+
     return SafeArea(
       child: Align(
         alignment: Alignment.topCenter,
@@ -7547,7 +7580,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                   style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w900)),
               const SizedBox(height: 6),
               Text(
-                'خرید اشتراک جدید یا تمدید سرویس فعلی — همان مسیر امن قبلی',
+                'اینجا می‌توانید اشتراک جدید بخرید یا سرویس فعلی را تمدید کنید.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: t.muted, fontSize: 12, height: 1.35),
               ),
@@ -7555,39 +7588,17 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               if (!canShop)
                 Text('ابتدا وارد حساب شوید.', textAlign: TextAlign.center, style: TextStyle(color: t.muted))
               else ...[
-                if (_hasActiveSubscription() &&
-                    userData?['is_test_service'] != true &&
-                    _shouldShowRenewInBot()) ...[
-                  _buildDashboardActionTile(
-                    title: 'تمدید داخل برنامه',
-                    subtitle: 'ادامه همین سرویس · سریع',
-                    icon: Icons.autorenew_rounded,
-                    color: const Color(0xFF00C853),
-                    onTap: isLoading ? null : _openRenewPlans,
-                  ),
-                  const SizedBox(height: 10),
-                ],
                 _buildDashboardActionTile(
-                  title: 'خرید اشتراک جدید',
-                  subtitle: 'انتخاب بسته و فعال‌سازی',
-                  icon: Icons.shopping_bag_rounded,
-                  color: const Color(0xFF00B8D4),
-                  onTap: isLoading ? null : _openPurchasePlans,
-                ),
-                const SizedBox(height: 10),
-                _buildDashboardActionTile(
-                  title: 'مرکز خرید و تمدید',
-                  subtitle: 'همان سبد هوشمند قبلی',
-                  icon: Icons.storefront_rounded,
-                  color: t.accent,
+                  title: shopTitle,
+                  subtitle: shopSubtitle,
+                  icon: shopIcon,
+                  color: shopColor,
                   onTap: isLoading
                       ? null
-                      : () => _openShopCenter(
-                            preferRenew: _hasActiveSubscription() && _shouldShowRenewInBot(),
-                          ),
+                      : () => _openShopCenter(preferRenew: needRenew),
                 ),
                 if (userData?['can_claim_test'] == true) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: const Color(0xFFFFC107),
@@ -7609,10 +7620,12 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: Colors.orangeAccent.withOpacity(0.35)),
                     ),
-                    child: const Text(
-                      'سرویس شما نیاز به تمدید یا خرید دارد.',
+                    child: Text(
+                      needRenew
+                          ? 'سرویس شما رو به اتمام است. برای قطع‌نشدن، همین حالا تمدید کنید.'
+                          : 'هنوز اشتراک فعالی ندارید. از دکمه بالا پلن مناسب را انتخاب کنید.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.w600, fontSize: 12.5),
+                      style: const TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.w600, fontSize: 12.5),
                     ),
                   ),
                 ],
@@ -7838,7 +7851,24 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     // Row در RTL: فرزند اول سمت راست صفحه است
     return Row(
       children: [
-        // راست: اعلان + اشتراک‌ها
+        // راست: بروزرسانی اشتراک + اعلان + اشتراک‌ها
+        if (savedUser != null && savedPass != null)
+          IconButton(
+            tooltip: 'بروزرسانی اشتراک',
+            visualDensity: VisualDensity.compact,
+            onPressed: (isLoading || isRefreshingServers)
+                ? null
+                : () {
+                    _fetchUserData(savedUser!, savedPass!, isManualRefresh: true);
+                  },
+            icon: (isLoading || isRefreshingServers)
+                ? SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: t.success),
+                  )
+                : Icon(Icons.sync_rounded, color: t.success, size: 22),
+          ),
         IconButton(
           tooltip: 'اعلان‌ها',
           visualDensity: VisualDensity.compact,

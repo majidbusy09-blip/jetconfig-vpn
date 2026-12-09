@@ -24,8 +24,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.3';
-const int appVersionCode = 303;
+const String appVersion = 'v2.6.4';
+const int appVersionCode = 304;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -366,12 +366,16 @@ class ServerModel {
   });
 
   factory ServerModel.fromJson(Map<String, dynamic> json) {
+    final portRaw = json['port'];
+    final port = portRaw is int
+        ? portRaw
+        : int.tryParse('${portRaw ?? ''}') ?? 443;
     return ServerModel(
-      name: json['name'] ?? 'سرور هوشمند',
-      host: json['host'] ?? '',
-      port: int.tryParse('${json['port']}') ?? 443,
-      protocol: json['protocol'] ?? 'VPN',
-      config: json['config'] ?? '',
+      name: '${json['name'] ?? 'سرور هوشمند'}',
+      host: '${json['host'] ?? ''}',
+      port: port <= 0 ? 443 : port,
+      protocol: '${json['protocol'] ?? 'VPN'}',
+      config: '${json['config'] ?? ''}',
     );
   }
 }
@@ -2033,8 +2037,13 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     if (!_hasActiveSubscription()) return '—';
     final total = userData!['total_gb'];
     final remaining = userData!['remaining_gb'];
+    final totalNum = total is num ? total.toDouble() : double.tryParse('$total');
+    // حجم نامحدود پنل
+    if (totalNum != null && totalNum <= 0) {
+      return '∞';
+    }
     if (total == null || total == 0 || total == 0.0 || total == '0') {
-      return '∞'; // علامت ویژه نامحدود
+      return '∞';
     }
     final r = remaining is num ? remaining.toDouble() : double.tryParse('$remaining');
     if (r == null) return '—';
@@ -2553,7 +2562,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     if (expireStr.contains('روز')) {
       final d = int.tryParse(expireStr.replaceAll(RegExp(r'[^0-9]'), ''));
       if (d != null) {
-        if (d <= 0 && (total == 0 || total == null)) return 'نامحدود';
+        if (d <= 0 && (total == 0 || total == null)) return '∞';
         if (d <= 0) return 'منقضی شده';
         return '$d روز';
       }
@@ -2563,7 +2572,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     // عدد خالص از API
     final intVal = int.tryParse(expireStr.replaceAll(RegExp(r'[^0-9\-]'), ''));
     if (intVal != null) {
-      if (intVal <= 0 && (total == 0 || total == null)) return 'نامحدود';
+      if (intVal <= 0 && (total == 0 || total == null)) return '∞';
       if (intVal <= 0) return 'منقضی شده';
       return '$intVal روز';
     }
@@ -3970,15 +3979,33 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     if (d == null) return false;
     if (d['has_subscription'] == false) return false;
     final st = '${d['status'] ?? d['panel_status'] ?? ''}'.toLowerCase();
-    if (st == 'no_subscription') return false;
+    if (st == 'no_subscription' || st == 'disabled' || st == 'expired' || st == 'deleted') {
+      return false;
+    }
+    // لیست سرور موجود = اشتراک قابل استفاده
     if (serverList.isNotEmpty) return true;
+    // وضعیت پنل active/enable
+    if (st == 'active' || st == 'enabled' || st == 'enable' || st == 'on' || st == 'online') {
+      return true;
+    }
+    if (d['has_subscription'] == true) return true;
     final rem = d['remaining_gb'];
     final total = d['total_gb'];
+    // حجم نامحدود (total<=0) با remaining null/0 هم می‌تواند فعال باشد
+    if (total is num && total <= 0 && st != 'no_subscription') {
+      // اگر صریحاً منقضی زمانی نباشد
+      final exp = '${d['expire_days'] ?? ''}'.trim();
+      if (exp.contains('منقضی') || exp.contains('پایان')) return false;
+      return true;
+    }
     if (rem is num && rem > 0) return true;
     if (total is num && total > 0) return true;
     final exp = '${d['expire_days'] ?? ''}';
     if (exp.contains('بدون اشتراک')) return false;
-    return serverList.isNotEmpty;
+    if (exp.contains('نامحدود') || exp.contains('بدون انقضا') || exp.trim() == '∞') {
+      return true;
+    }
+    return false;
   }
 
   
@@ -5218,10 +5245,16 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           await prefs.setString('saved_username', username);
           await prefs.setString('saved_password', password);
           await _upsertProfile(username, password);
-        await _syncAppServicesFromApi(username, password);
 
-          final List<dynamic> rawServers = data['servers'] ?? [];
-          final parsed = rawServers.map((s) => ServerModel.fromJson(s)).toList();
+          final List<dynamic> rawServers = (data['servers'] is List) ? (data['servers'] as List) : const [];
+          final List<ServerModel> parsed = [];
+          for (final s in rawServers) {
+            try {
+              if (s is Map) {
+                parsed.add(ServerModel.fromJson(Map<String, dynamic>.from(s)));
+              }
+            } catch (_) {}
+          }
           final restoreIdx = _indexOfSavedServerFromPrefs(parsed, prefs);
 
           try {
@@ -5230,9 +5263,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             await prefs.setString('cached_for_username', username);
           } catch (_) {}
 
+          // اول UI را وارد کن تا اگر sync بعدی کند شد کاربر گیر نکند
           if (mounted) {
             setState(() {
-              userData = data;
+              userData = Map<String, dynamic>.from(data as Map);
               savedUser = username;
               savedPass = password;
               serverList = parsed;
@@ -5240,6 +5274,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                   parsed.isEmpty ? 0 : restoreIdx.clamp(0, parsed.length - 1);
             });
           }
+
+          // همگام‌سازی سرویس‌های فرعی در پس‌زمینه (خطایش ورود را بلاک نکند)
+          unawaited(_syncAppServicesFromApi(username, password));
 
           if (parsed.isNotEmpty) {
             final idx = restoreIdx.clamp(0, parsed.length - 1);
@@ -6458,34 +6495,32 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     }
 
     Widget detail(String label, String value, IconData icon, Color color) {
+      // فقط مقدار ∞ می‌شود؛ آیکون و برچسب (باقی‌مانده/کل حجم/اعتبار) ثابت می‌مانند
       final isInf = value.trim() == '∞' || value.contains('نامحدود');
+      final shown = isInf ? '∞' : value;
       return Expanded(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              isInf ? Icons.all_inclusive_rounded : icon,
-              color: isInf ? const Color(0xFFA78BFA) : color,
-              size: isInf ? 20 : 16,
-            ),
+            Icon(icon, color: isInf ? const Color(0xFFA78BFA) : color, size: 16),
             const SizedBox(height: 3),
             Text(
-              isInf ? '∞' : value,
+              shown,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: isInf ? const Color(0xFFC4B5FD) : Colors.white,
-                fontSize: isInf ? 18 : 11.5,
+                fontSize: isInf ? 16 : 11.5,
                 fontWeight: FontWeight.w900,
                 height: 1.0,
                 shadows: isInf
-                    ? const [Shadow(color: Color(0xAA8B5CF6), blurRadius: 10)]
+                    ? const [Shadow(color: Color(0xAA8B5CF6), blurRadius: 8)]
                     : null,
               ),
             ),
             const SizedBox(height: 2),
             Text(
-              isInf ? 'نامحدود' : label,
+              label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: t.muted, fontSize: 9),
@@ -6858,7 +6893,11 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                   fetch: true,
                                 );
                                 if (mounted) {
-                                  _showToast('اشتراک فعال شد', isError: false);
+                                  if (userData != null && savedUser == u) {
+                                    _showToast('اشتراک فعال شد', isError: false);
+                                  } else {
+                                    _showToast('ورود این اشتراک ناموفق بود — رمز یا ارتباط را بررسی کنید', isError: true);
+                                  }
                                 }
                               },
                             ),

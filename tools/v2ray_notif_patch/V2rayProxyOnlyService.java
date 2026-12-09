@@ -97,15 +97,23 @@ public class V2rayProxyOnlyService extends Service implements V2rayServicesListe
             V2rayCoreManager.getInstance().stopCore();
             AppConfigs.V2RAY_CONFIG = null;
         } else if (startCommand.equals(AppConfigs.V2RAY_SERVICE_COMMANDS.MEASURE_DELAY)) {
+            V2rayCoreManager.getInstance().updateNotificationText("در حال اندازه‌گیری پینگ...");
             new Thread(() -> {
                 try {
+                    Long delay = V2rayCoreManager.getInstance().getConnectedV2rayServerDelay();
+                    String notificationText = delay != null && delay >= 0
+                            ? "پینگ: " + delay + " ms"
+                            : "پینگ ناموفق";
+                    V2rayCoreManager.getInstance().updateNotificationText(notificationText);
                     String packageName = getPackageName();
                     Intent sendB = new Intent(packageName + ".CONNECTED_V2RAY_SERVER_DELAY");
                     sendB.setPackage(packageName);
-                    sendB.putExtra("DELAY", String.valueOf(V2rayCoreManager.getInstance().getConnectedV2rayServerDelay()));
+                    sendB.putExtra("DELAY", String.valueOf(delay));
                     sendBroadcast(sendB);
+                    Log.i("JET_VPN", "notification ping result=" + notificationText);
                 } catch (Exception e) {
-                    Log.w("V2rayProxyOnlyService", "Failed to send delay broadcast", e);
+                    V2rayCoreManager.getInstance().updateNotificationText("پینگ ناموفق");
+                    Log.w("V2rayProxyOnlyService", "Failed to measure or publish notification ping", e);
                 }
             }, "MEASURE_CONNECTED_V2RAY_SERVER_DELAY").start();
         } else {

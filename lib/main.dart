@@ -24,8 +24,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.2';
-const int appVersionCode = 302;
+const String appVersion = 'v2.6.3';
+const int appVersionCode = 303;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -91,18 +91,18 @@ class JetUiTheme {
   static const JetUiTheme jet = JetUiTheme(
     id: 'jet',
     label: 'جت',
-    bg: Color(0xFF070B18),
-    card: Color(0xFF121A32),
-    cardBorder: Color(0xBB8B5CF6),
-    accent: Color(0xFFD8B4FE),
-    accentSoft: Color(0xFF22D3EE),
-    success: Color(0xFF2DD4BF),
-    successDeep: Color(0xFF0D9488),
-    connectIdleA: Color(0xFFA78BFA),
-    connectIdleB: Color(0xFF6366F1),
+    bg: Color(0xFF050914),
+    card: Color(0xCC101A30),
+    cardBorder: Color(0xAA7C3AED),
+    accent: Color(0xFF22D3EE), // فیروزه‌ای روشن
+    accentSoft: Color(0xFFA78BFA), // بنفش نرم
+    success: Color(0xFF2DD4BF), // فیروزه‌ای موفقیت
+    successDeep: Color(0xFF0F766E),
+    connectIdleA: Color(0xFF38BDF8), // آبی
+    connectIdleB: Color(0xFF8B5CF6), // بنفش
     text: Colors.white,
     muted: Color(0xFF94A3B8),
-    sheet: Color(0xFF0B1024),
+    sheet: Color(0xEE0A1228),
   );
 
   static JetUiTheme byId(String? id) {
@@ -2034,9 +2034,12 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     final total = userData!['total_gb'];
     final remaining = userData!['remaining_gb'];
     if (total == null || total == 0 || total == 0.0 || total == '0') {
-      return 'نامحدود';
+      return '∞'; // علامت ویژه نامحدود
     }
-    return '${remaining ?? 0} GB';
+    final r = remaining is num ? remaining.toDouble() : double.tryParse('$remaining');
+    if (r == null) return '—';
+    final s = r == r.roundToDouble() ? r.toInt().toString() : r.toStringAsFixed(2);
+    return '$s GB';
   }
 
 
@@ -2477,18 +2480,30 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
 
   String _getDisplayTotal() {
-    if (userData == null) return 'نامحدود';
+    if (userData == null) return '∞';
     double? pick(dynamic raw) {
       if (raw == null) return null;
       final v = raw is num ? raw.toDouble() : double.tryParse('$raw');
       if (v == null || v <= 0) return null;
       return v;
     }
+    // حجم پنل صفر یا منفی = نامحدود
+    final panelTotal = userData!['total_gb'];
+    final panelNum = panelTotal is num ? panelTotal.toDouble() : double.tryParse('$panelTotal');
+    if (panelNum != null && panelNum <= 0) return '∞';
+
     // فقط وقتی سرور cycle_known=true و display/cycle داده — هیچ حدس کلاینتی
     final cycleKnown = userData!['cycle_known'] == true ||
         userData!['cycle_known'] == 1 ||
         userData!['cycle_known'] == '1';
     if (!cycleKnown) {
+      // بدون چرخه: اگر total پنل مثبت بود همان را نشان بده
+      if (panelNum != null && panelNum > 0) {
+        final c = panelNum == panelNum.roundToDouble()
+            ? panelNum.toInt().toString()
+            : panelNum.toStringAsFixed(2);
+        return '$c GB';
+      }
       return '—';
     }
     final shown = pick(userData!['display_total_gb']) ??
@@ -2498,7 +2513,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     }
     final c = shown == shown.roundToDouble()
         ? shown.toInt().toString()
-        : shown.toStringAsFixed(1);
+        : shown.toStringAsFixed(2);
     return '$c GB';
   }
 
@@ -2518,7 +2533,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         expireStr.contains('VIP') ||
         expireStr.contains('Unlimited') ||
         ((total == 0 || total == null) && (expireStr == '0' || expireStr == '0 روز' || expireStr == 'منقضی شده'))) {
-      return 'نامحدود';
+      return '∞';
     }
 
     // متن API را خراب نکن: «۲۴ ساعت مانده» نباید بشود «۲۴ روز»
@@ -6341,18 +6356,20 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: t.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: glowColor.withOpacity(0.38), width: 1.15),
-        boxShadow: [
-          BoxShadow(
-            color: glowColor.withOpacity(isConnected ? 0.22 : 0.10),
-            blurRadius: 10,
-            spreadRadius: 0.5,
-          ),
-        ],
-      ),
+      decoration: isJetTheme
+          ? _dashCardDeco(borderColor: glowColor, radius: 16)
+          : BoxDecoration(
+              color: t.card,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: glowColor.withOpacity(0.38), width: 1.15),
+              boxShadow: [
+                BoxShadow(
+                  color: glowColor.withOpacity(isConnected ? 0.22 : 0.10),
+                  blurRadius: 10,
+                  spreadRadius: 0.5,
+                ),
+              ],
+            ),
       child: Row(
         children: [
           Container(
@@ -6441,20 +6458,38 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     }
 
     Widget detail(String label, String value, IconData icon, Color color) {
+      final isInf = value.trim() == '∞' || value.contains('نامحدود');
       return Expanded(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: color, size: 16),
+            Icon(
+              isInf ? Icons.all_inclusive_rounded : icon,
+              color: isInf ? const Color(0xFFA78BFA) : color,
+              size: isInf ? 20 : 16,
+            ),
             const SizedBox(height: 3),
             Text(
-              value,
+              isInf ? '∞' : value,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800),
+              style: TextStyle(
+                color: isInf ? const Color(0xFFC4B5FD) : Colors.white,
+                fontSize: isInf ? 18 : 11.5,
+                fontWeight: FontWeight.w900,
+                height: 1.0,
+                shadows: isInf
+                    ? const [Shadow(color: Color(0xAA8B5CF6), blurRadius: 10)]
+                    : null,
+              ),
             ),
             const SizedBox(height: 2),
-            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.muted, fontSize: 9)),
+            Text(
+              isInf ? 'نامحدود' : label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: t.muted, fontSize: 9),
+            ),
           ],
         ),
       );
@@ -6462,12 +6497,14 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.symmetric(horizontal: 12, vertical: jet ? 9 : 11),
-      decoration: BoxDecoration(
-        color: t.card,
-        borderRadius: BorderRadius.circular(jet ? 18 : 14),
-        border: Border.all(color: t.accent.withOpacity(jet ? 0.32 : 0.2)),
-      ),
+      padding: EdgeInsets.symmetric(horizontal: 12, vertical: jet ? 10 : 11),
+      decoration: jet
+          ? _dashCardDeco(borderColor: t.accent, radius: 18)
+          : BoxDecoration(
+              color: t.card,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: t.accent.withOpacity(0.2)),
+            ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -6558,38 +6595,36 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      color.withOpacity(0.92),
-                      Color.lerp(color, const Color(0xFF0B1020), 0.28)!,
-                      color.withOpacity(0.75),
+                      Color.lerp(color, Colors.white, 0.18)!,
+                      color.withOpacity(0.90),
+                      Color.lerp(color, const Color(0xFF0B1020), 0.35)!,
                     ],
-                    stops: const [0.0, 0.55, 1.0],
+                    stops: const [0.0, 0.48, 1.0],
                   )
                 : LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      Colors.white.withOpacity(0.07),
-                      t.card.withOpacity(0.88),
-                      Colors.white.withOpacity(0.03),
+                      Colors.white.withOpacity(0.12),
+                      const Color(0xFF121A32).withOpacity(0.75),
+                      Colors.white.withOpacity(0.04),
                     ],
                   ),
             border: Border.all(
-              color: color.withOpacity(filled ? 0.55 : 0.38),
-              width: 1.1,
+              color: color.withOpacity(filled ? 0.70 : 0.45),
+              width: 1.25,
             ),
             boxShadow: [
               BoxShadow(
-                color: color.withOpacity(filled ? 0.26 : 0.12),
-                blurRadius: filled ? 16 : 10,
-                offset: const Offset(0, 5),
+                color: color.withOpacity(filled ? 0.38 : 0.16),
+                blurRadius: filled ? 20 : 12,
+                offset: const Offset(0, 6),
               ),
-              if (filled)
-                BoxShadow(
-                  color: Colors.white.withOpacity(0.06),
-                  blurRadius: 0,
-                  offset: const Offset(0, 1),
-                  spreadRadius: 0,
-                ),
+              BoxShadow(
+                color: const Color(0xFF8B5CF6).withOpacity(0.10),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
             ],
           ),
           child: Padding(
@@ -7065,27 +7100,46 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     required IconData icon,
     required Color color,
   }) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 16, color: color.withOpacity(0.9)),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.w800,
-            fontSize: 12,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            color.withOpacity(0.16),
+            Colors.white.withOpacity(0.04),
+            Colors.black.withOpacity(0.18),
+          ],
+        ),
+        border: Border.all(color: color.withOpacity(0.35)),
+        boxShadow: [
+          BoxShadow(color: color.withOpacity(0.12), blurRadius: 10, offset: const Offset(0, 3)),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: color.withOpacity(0.95)),
+          const SizedBox(height: 3),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+              fontSize: 11.5,
+            ),
           ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: TextStyle(color: Colors.white54, fontSize: 9.5, fontWeight: FontWeight.w600),
-        ),
-      ],
+          const SizedBox(height: 1),
+          Text(
+            label,
+            style: TextStyle(color: Colors.white54, fontSize: 9, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
     );
   }
 
@@ -7172,10 +7226,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 ? (0.96 + (_pulseAnimation.value - 0.96) * 1.55)
                 : (isConnected ? _pulseAnimation.value : 1.0);
             final glowOp = isConnecting
-                ? 0.52
-                : (isConnected ? 0.32 + (_pulseAnimation.value - 0.96) * 1.0 : 0.16);
+                ? 0.68
+                : (isConnected ? 0.42 + (_pulseAnimation.value - 0.96) * 1.25 : 0.26);
 
-            const double outer = 168;
+            const double outer = 178;
             final String stateLabel = isConnecting
                 ? 'CONNECTING'
                 : (isConnected ? 'PROTECTED' : 'READY');
@@ -7816,14 +7870,31 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     }
 
     return Material(
-      color: t.card.withOpacity(0.96),
-      elevation: 10,
+      color: Colors.transparent,
+      elevation: 0,
       child: SafeArea(
         top: false,
         child: Container(
-          height: 62,
+          height: 64,
           decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: t.accent.withOpacity(0.18))),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                const Color(0xFF0B1224).withOpacity(0.72),
+                const Color(0xFF070B18).withOpacity(0.96),
+              ],
+            ),
+            border: Border(
+              top: BorderSide(color: t.accent.withOpacity(0.35), width: 1.1),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: t.accent.withOpacity(0.12),
+                blurRadius: 16,
+                offset: const Offset(0, -4),
+              ),
+            ],
           ),
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(
@@ -10055,10 +10126,33 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       );
     }
     final bc = borderColor ?? t.accent;
+    // گلس‌مورفیسم تیره: نیمه‌شفاف + لبه نئون آبی/بنفش + هاله
     return BoxDecoration(
-      color: t.card,
       borderRadius: BorderRadius.circular(radius),
-      border: Border.all(color: bc.withOpacity(0.45), width: 1.15),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Colors.white.withOpacity(0.10),
+          const Color(0xFF121A32).withOpacity(0.72),
+          const Color(0xFF0B1020).withOpacity(0.88),
+        ],
+        stops: const [0.0, 0.45, 1.0],
+      ),
+      border: Border.all(color: bc.withOpacity(0.55), width: 1.2),
+      boxShadow: [
+        BoxShadow(
+          color: bc.withOpacity(0.22),
+          blurRadius: 18,
+          spreadRadius: 0.5,
+          offset: const Offset(0, 6),
+        ),
+        BoxShadow(
+          color: const Color(0xFF8B5CF6).withOpacity(0.10),
+          blurRadius: 24,
+          offset: const Offset(0, 10),
+        ),
+      ],
     );
   }
 

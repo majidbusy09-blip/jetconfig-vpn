@@ -24,8 +24,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.4';
-const int appVersionCode = 304;
+const String appVersion = 'v2.6.5';
+const int appVersionCode = 305;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -3978,14 +3978,24 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     final d = data ?? userData;
     if (d == null) return false;
     if (d['has_subscription'] == false) return false;
-    final st = '${d['status'] ?? d['panel_status'] ?? ''}'.toLowerCase();
-    if (st == 'no_subscription' || st == 'disabled' || st == 'expired' || st == 'deleted') {
+    final st = '${d['status'] ?? d['panel_status'] ?? ''}'.trim().toLowerCase();
+    // وضعیت‌های منفی باید قبل از بررسی فهرست سرورها رد شوند؛
+    // inactive نباید به‌خاطر داشتن زیررشته active فعال تشخیص داده شود.
+    if (const {
+      'no_subscription',
+      'inactive',
+      'disabled',
+      'expired',
+      'deleted',
+      'off',
+      'offline',
+    }.contains(st)) {
       return false;
     }
-    // لیست سرور موجود = اشتراک قابل استفاده
+    // فهرست سرورها فقط وقتی وضعیت صریحاً غیرفعال نیست نشانه اشتراک قابل استفاده است.
     if (serverList.isNotEmpty) return true;
-    // وضعیت پنل active/enable
-    if (st == 'active' || st == 'enabled' || st == 'enable' || st == 'on' || st == 'online') {
+    // فقط وضعیت‌های مثبتِ شناخته‌شده پذیرفته می‌شوند.
+    if (const {'active', 'enabled', 'enable', 'on', 'online'}.contains(st)) {
       return true;
     }
     if (d['has_subscription'] == true) return true;
@@ -7268,7 +7278,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 ? 0.68
                 : (isConnected ? 0.42 + (_pulseAnimation.value - 0.96) * 1.25 : 0.26);
 
-            const double outer = 178;
+            const double outer = 156;
             final String stateLabel = isConnecting
                 ? 'CONNECTING'
                 : (isConnected ? 'PROTECTED' : 'READY');
@@ -7490,8 +7500,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           return Transform.scale(
             scale: scale,
             child: SizedBox(
-              width: 165,
-              height: 165,
+              width: 148,
+              height: 148,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
@@ -7745,18 +7755,87 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                   style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w900)),
               const SizedBox(height: 6),
               Text(
-                'تیکت داخل اپ یا ارتباط از طریق ربات تلگرام',
+                'سریع‌ترین راه ارتباط با ما داخل خود اپ است',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: t.muted, fontSize: 12, height: 1.35),
               ),
               const SizedBox(height: 16),
-              _buildDashboardActionTile(
-                title: 'ثبت تیکت / پیام‌ها',
-                subtitle: 'پشتیبانی داخل برنامه',
-                icon: Icons.support_agent_rounded,
-                color: t.success,
-                onTap: _openSupportTicketsSheet,
+              // کارت بزرگ و متمایز ثبت تیکت
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: _openSupportTicketsSheet,
+                  borderRadius: BorderRadius.circular(22),
+                  child: Ink(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(22),
+                      gradient: LinearGradient(
+                        begin: Alignment.topRight,
+                        end: Alignment.bottomLeft,
+                        colors: [
+                          t.success.withOpacity(0.95),
+                          const Color(0xFF00BFA5),
+                          t.accent.withOpacity(0.85),
+                        ],
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: t.success.withOpacity(0.35),
+                          blurRadius: 22,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                      border: Border.all(color: Colors.white.withOpacity(0.22), width: 1.2),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 54,
+                            height: 54,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withOpacity(0.18),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: Colors.white24),
+                            ),
+                            child: const Icon(Icons.support_agent_rounded, color: Colors.white, size: 30),
+                          ),
+                          const SizedBox(width: 14),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'ثبت تیکت / پیام‌ها',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                SizedBox(height: 4),
+                                Text(
+                                  'مشکل اتصال، خرید، رمز یا تمدید را همین‌جا بفرست — پاسخ ادمین داخل اپ می‌آید',
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 11.5,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.arrow_back_ios_new_rounded, size: 14, color: Colors.white70),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ),
+              const SizedBox(height: 14),
+              Text('راه‌های دیگر', textAlign: TextAlign.center,
+                  style: TextStyle(color: t.muted, fontSize: 11, fontWeight: FontWeight.w600)),
               const SizedBox(height: 10),
               _buildDashboardActionTile(
                 title: 'ربات تلگرام',
@@ -8059,10 +8138,6 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                     ),
                   ),
                 ],
-              ),
-              Text(
-                appVersion,
-                style: TextStyle(color: t.muted, fontSize: 9.5, fontWeight: FontWeight.w600),
               ),
             ],
           ),
@@ -9778,7 +9853,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       builder: (context, constraints) {
         final hPad = _idealHPad(context);
         return SingleChildScrollView(
-          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: jet ? 2 : 4),
+          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 0),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight, maxWidth: _idealContentMaxWidth(context)),
             child: Column(
@@ -9840,11 +9915,11 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               ),
             ],
           ),
-          SizedBox(height: jet ? 6 : 8),
+          SizedBox(height: jet ? 3 : 5),
           _buildSubscriptionOverviewCard(),
-          SizedBox(height: jet ? 5 : 7),
+          SizedBox(height: jet ? 2 : 4),
           _buildConnectionModeSwitch(),
-          SizedBox(height: jet ? 5 : 7),
+          SizedBox(height: jet ? 2 : 4),
           // Phase 4: کارت سرور مدرن (نام + پینگ + رفرش) — منطق قبلی حفظ شده
           if (!connectionModeSmart)
             Container(
@@ -9943,7 +10018,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 ],
               ),
             ),
-          SizedBox(height: jet ? 16 : 11),
+          SizedBox(height: jet ? 8 : 7),
           _buildConnectWithTraffic(),
           const SizedBox(height: 6),
           // وضعیت + IP فشرده زیر دکمه (کارت جدا حذف شد تا خرید بالاتر دیده شود)
@@ -9963,7 +10038,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             ),
           ),
           if (connectionModeSmart && _smartStatusLine.isNotEmpty && (isConnecting || isPingingAll || isRefreshingServers || _isRecovering || _deviceNetworkDown || (_userWantsConnected && !_isVpnConnected))) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             Text(
               _smartStatusLine,
               textAlign: TextAlign.center,
@@ -9972,9 +10047,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           ],
           // انتخاب حالت تونل زیر کنترل اصلی اتصال قرار می‌گیرد تا دکمه اتصال در اولویت بصری باشد.
           _buildTunnelModeSwitch(),
-          SizedBox(height: jet ? 5 : 7),
+          SizedBox(height: jet ? 2 : 4),
           if (userData != null && _showDashboardShopCards() && !_hasActiveSubscription()) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
@@ -9990,7 +10065,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 4),
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF00E5FF),
@@ -10002,7 +10077,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                     child: const Text('خرید اشتراک', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
                   if (userData?['can_claim_test'] == true) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 4),
                     OutlinedButton(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFFFFC107),
@@ -10015,7 +10090,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                     ),
                   ],
                   if (_pendingPayToken != null) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 4),
                     OutlinedButton(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFF00FFA3),
@@ -10043,7 +10118,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
           // پنل برجسته خرید / تمدید — فقط وقتی نیاز است
           if (userData != null && _showDashboardShopCards() && _hasActiveSubscription()) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 6),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
@@ -10100,7 +10175,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 6),
                   if (userData?['is_test_service'] != true && _shouldShowRenewInBot()) ...[
                     _buildDashboardActionTile(
                       title: 'تمدید داخل برنامه',
@@ -10109,7 +10184,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                       color: const Color(0xFF00C853),
                       onTap: isLoading ? null : _openRenewPlans,
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 4),
                     _buildDashboardActionTile(
                       title: 'خرید اشتراک جدید',
                       subtitle: 'بسته یا نوع دیگر',
@@ -10140,7 +10215,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             ),
           ],
 
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           Text(
             'JET VPN • $appVersion',
             style: const TextStyle(fontSize: 10.5, color: Colors.white24),

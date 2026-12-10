@@ -24,8 +24,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.5.3';
-const int appVersionCode = 292;
+const String appVersion = 'v2.6.5';
+const int appVersionCode = 305;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -91,18 +91,18 @@ class JetUiTheme {
   static const JetUiTheme jet = JetUiTheme(
     id: 'jet',
     label: 'جت',
-    bg: Color(0xFF070B18),
-    card: Color(0xFF121A32),
-    cardBorder: Color(0xBB8B5CF6),
-    accent: Color(0xFFD8B4FE),
-    accentSoft: Color(0xFF22D3EE),
-    success: Color(0xFF2DD4BF),
-    successDeep: Color(0xFF0D9488),
-    connectIdleA: Color(0xFFA78BFA),
-    connectIdleB: Color(0xFF6366F1),
+    bg: Color(0xFF050914),
+    card: Color(0xCC101A30),
+    cardBorder: Color(0xAA7C3AED),
+    accent: Color(0xFF22D3EE), // فیروزه‌ای روشن
+    accentSoft: Color(0xFFA78BFA), // بنفش نرم
+    success: Color(0xFF2DD4BF), // فیروزه‌ای موفقیت
+    successDeep: Color(0xFF0F766E),
+    connectIdleA: Color(0xFF38BDF8), // آبی
+    connectIdleB: Color(0xFF8B5CF6), // بنفش
     text: Colors.white,
     muted: Color(0xFF94A3B8),
-    sheet: Color(0xFF0B1024),
+    sheet: Color(0xEE0A1228),
   );
 
   static JetUiTheme byId(String? id) {
@@ -366,12 +366,16 @@ class ServerModel {
   });
 
   factory ServerModel.fromJson(Map<String, dynamic> json) {
+    final portRaw = json['port'];
+    final port = portRaw is int
+        ? portRaw
+        : int.tryParse('${portRaw ?? ''}') ?? 443;
     return ServerModel(
-      name: json['name'] ?? 'سرور هوشمند',
-      host: json['host'] ?? '',
-      port: int.tryParse('${json['port']}') ?? 443,
-      protocol: json['protocol'] ?? 'VPN',
-      config: json['config'] ?? '',
+      name: '${json['name'] ?? 'سرور هوشمند'}',
+      host: '${json['host'] ?? ''}',
+      port: port <= 0 ? 443 : port,
+      protocol: '${json['protocol'] ?? 'VPN'}',
+      config: '${json['config'] ?? ''}',
     );
   }
 }
@@ -517,8 +521,11 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   late Animation<double> _pulseAnimation;
   late AnimationController _rotateController;
 
-  /// استایل انیمیشن دکمه تم جت: 0 مدارنئون (پسند قبلی) | 1 حلقه‌پالس | 2 رادار | 3 دوحلقه
+  /// استایل انیمیشن دکمه تم جت: 0 مدار نئون اصلی | 1 تنفس نئون | 2 جرقه مداری | 3 جریان انرژی
   int _jetAnimStyle = 0;
+
+  /// تب اصلی انتخاب‌شده در نوار پایین
+  int _mainTabIndex = 0;
 
   bool isLoading = false;
   /// توکن فاکتور در انتظار تأیید (پولینگ بعد از پرداخت)
@@ -556,11 +563,13 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   final TextEditingController _ticketSubjectCtrl = TextEditingController();
   final TextEditingController _ticketBodyCtrl = TextEditingController();
   List<Map<String, dynamic>> _tickets = [];
+  List<Map<String, dynamic>> _appNotifs = [];
+  int _notifUnread = 0;
   bool _ticketsLoading = false;
   Timer? _ticketPollTimer;
   // تنظیمات کاربر
   /// ظاهر: classic | jet
-  String uiThemeId = 'classic';
+  String uiThemeId = 'jet';
   JetUiTheme get ui => JetUiTheme.byId(uiThemeId);
   bool get isJetTheme => uiThemeId == 'jet';
   bool autoRefreshOnStart = true; // بروزرسانی اشتراک هنگام باز شدن
@@ -1424,6 +1433,107 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
 
+  String _maskSupportUsername(String? username) {
+    final value = (username ?? '').trim();
+    if (value.isEmpty) return 'نامشخص';
+    if (value.length <= 2) return '***';
+    return '${value.substring(0, 2)}***${value.substring(value.length - 2)}';
+  }
+
+  String _supportField(Map<String, dynamic> data, String key) {
+    final value = data[key];
+    if (value == null || '$value'.trim().isEmpty || '$value' == 'null') {
+      return 'نامشخص';
+    }
+    return '$value';
+  }
+
+  List<String> _buildSubscriptionDiagnosticLines() {
+    final data = userData;
+    if (data == null) return const ['اطلاعات اشتراک: در نشست فعلی دریافت نشده است'];
+
+    final totalRaw = data['total_gb'];
+    final total = totalRaw is num ? totalRaw.toDouble() : double.tryParse('$totalRaw');
+    final remainingRaw = data['remaining_gb'];
+    final remaining = remainingRaw is num
+        ? remainingRaw.toDouble()
+        : double.tryParse('$remainingRaw');
+    final totalText = total == null
+        ? 'نامشخص'
+        : total <= 0
+            ? 'نامحدود'
+            : '${total.toStringAsFixed(total % 1 == 0 ? 0 : 2)} GB';
+    final remainingText = total != null && total <= 0
+        ? 'نامحدود'
+        : remaining == null
+            ? 'نامشخص'
+            : '${remaining.toStringAsFixed(remaining % 1 == 0 ? 0 : 2)} GB';
+    final isTest = data['is_test_service'] == true ||
+        data['is_test_service'] == 1 ||
+        data['is_test_service'] == '1' ||
+        data['is_test'] == true;
+    final cycleKnown = data['cycle_known'] == true ||
+        data['cycle_known'] == 1 ||
+        data['cycle_known'] == '1';
+
+    return [
+      'وضعیت اشتراک: ${_hasActiveSubscription(data) ? 'فعال/قابل استفاده' : 'غیرفعال یا نامشخص'}',
+      'وضعیت پاسخ سرور: ${_supportField(data, 'status')}',
+      'وجود اشتراک در API: ${_supportField(data, 'has_subscription')}',
+      'شناسه پلن: ${_supportField(data, 'plan_key')}',
+      'اشتراک آزمایشی: ${isTest ? 'بله' : 'خیر/نامشخص'}',
+      'حجم کل: $totalText',
+      'حجم باقی‌مانده: $remainingText',
+      'حجم پلن: ${_supportField(data, 'plan_volume_gb')} GB',
+      'حجم تمدید اخیر: ${_supportField(data, 'last_renew_gb')} GB',
+      'حجم چرخه: ${_supportField(data, 'volume_cycle_gb')} GB',
+      'حجم نمایشی چرخه: ${_supportField(data, 'display_total_gb')} GB',
+      'درصد مصرف چرخه: ${_supportField(data, 'used_cycle_percent')}%',
+      'چرخه مصرف تأییدشده توسط سرور: ${cycleKnown ? 'بله' : 'خیر/نامشخص'}',
+      'اعتبار زمانی باقی‌مانده: ${_supportField(data, 'expire_days')}',
+      'هشدار نزدیک اتمام حجم: ${_supportField(data, 'should_warn_volume')}',
+    ];
+  }
+
+  String _buildSupportDiagnosticReport({int maxLogLines = 30}) {
+    final selected = serverList.isNotEmpty
+        ? serverList[selectedServerIndex.clamp(0, serverList.length - 1)]
+        : null;
+    final connectionState = _isVpnConnected
+        ? 'متصل'
+        : isConnecting
+            ? 'در حال اتصال'
+            : 'قطع';
+    final recentLogs = _connLogs.take(maxLogLines).toList().reversed.toList();
+    final selectedProtocolPort = selected == null
+        ? 'نامشخص'
+        : selected.protocol + '/' + selected.port.toString();
+    final selectedPing = selected == null || selected.ping <= 0
+        ? 'نامشخص'
+        : selected.ping.toString() + ' ms';
+    return [
+      'JET VPN — گزارش فنی پشتیبانی',
+      'زمان محلی: ${DateTime.now().toIso8601String()}',
+      'نسخه: $appVersion | Build: $appVersionCode | Channel: $apkChannel',
+      'سیستم‌عامل: ${Platform.operatingSystem} | ${Platform.operatingSystemVersion}',
+      'حساب: ${_maskSupportUsername(savedUser ?? userData?['username']?.toString())}',
+      'وضعیت اتصال: $connectionState',
+      'وضعیت هسته: ${v2rayStatus.state ?? 'نامشخص'}',
+      'اتصال تأییدشده: ${_connectionVerified ? 'بله' : 'خیر'}',
+      'حالت اتصال: ${connectionModeSmart ? 'هوشمند' : 'دستی'}',
+      'حالت تونل: $tunnelMode',
+      'سرور منتخب: ${selected?.name ?? 'انتخاب نشده'}',
+      'پروتکل/پورت: $selectedProtocolPort',
+      'پینگ سرور منتخب: $selectedPing',
+      'پینگ اتصال فعال: ${activePing >= 0 ? '$activePing ms' : 'نامشخص'}',
+      '--- گزارش اشتراک ---',
+      ..._buildSubscriptionDiagnosticLines(),
+      '--- رویدادهای اخیر اتصال ---',
+      if (recentLogs.isEmpty) 'در این نشست رویداد اتصالی ثبت نشده است',
+      ...recentLogs,
+    ].join('\n');
+  }
+
   static const String _kWantConnectedPref = 'vpn_user_wants_connected';
 
   Future<void> _persistWantConnected(bool want) async {
@@ -1927,10 +2037,18 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     if (!_hasActiveSubscription()) return '—';
     final total = userData!['total_gb'];
     final remaining = userData!['remaining_gb'];
-    if (total == null || total == 0 || total == 0.0 || total == '0') {
-      return 'نامحدود';
+    final totalNum = total is num ? total.toDouble() : double.tryParse('$total');
+    // حجم نامحدود پنل
+    if (totalNum != null && totalNum <= 0) {
+      return '∞';
     }
-    return '${remaining ?? 0} GB';
+    if (total == null || total == 0 || total == 0.0 || total == '0') {
+      return '∞';
+    }
+    final r = remaining is num ? remaining.toDouble() : double.tryParse('$remaining');
+    if (r == null) return '—';
+    final s = r == r.roundToDouble() ? r.toInt().toString() : r.toStringAsFixed(2);
+    return '$s GB';
   }
 
 
@@ -2114,6 +2232,24 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     return false;
   }
 
+
+
+
+  /// سبد هوشمند: نیاز به خرید/تمدید
+  bool _needsShopAttention() {
+    if (userData == null) return false;
+    if (!_hasActiveSubscription()) return true;
+    if (userData?['is_test_service'] == true || _isTestUsername(userData)) return true;
+    return _shouldShowRenewInBot();
+  }
+
+  /// کارت‌های خرید/تمدید روی داشبورد فقط وقتی لازم است
+  bool _showDashboardShopCards() {
+    if (userData == null) return false;
+    if (!_hasActiveSubscription()) return true; // کاربر بدون اشتراک / منقضی
+    if (userData?['is_test_service'] == true || _isTestUsername(userData)) return true;
+    return _shouldShowRenewInBot(); // رو به اتمام
+  }
 
   bool _isTestUsername([Map? data]) {
     final d = data ?? userData;
@@ -2353,18 +2489,30 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
 
   String _getDisplayTotal() {
-    if (userData == null) return 'نامحدود';
+    if (userData == null) return '∞';
     double? pick(dynamic raw) {
       if (raw == null) return null;
       final v = raw is num ? raw.toDouble() : double.tryParse('$raw');
       if (v == null || v <= 0) return null;
       return v;
     }
+    // حجم پنل صفر یا منفی = نامحدود
+    final panelTotal = userData!['total_gb'];
+    final panelNum = panelTotal is num ? panelTotal.toDouble() : double.tryParse('$panelTotal');
+    if (panelNum != null && panelNum <= 0) return '∞';
+
     // فقط وقتی سرور cycle_known=true و display/cycle داده — هیچ حدس کلاینتی
     final cycleKnown = userData!['cycle_known'] == true ||
         userData!['cycle_known'] == 1 ||
         userData!['cycle_known'] == '1';
     if (!cycleKnown) {
+      // بدون چرخه: اگر total پنل مثبت بود همان را نشان بده
+      if (panelNum != null && panelNum > 0) {
+        final c = panelNum == panelNum.roundToDouble()
+            ? panelNum.toInt().toString()
+            : panelNum.toStringAsFixed(2);
+        return '$c GB';
+      }
       return '—';
     }
     final shown = pick(userData!['display_total_gb']) ??
@@ -2374,7 +2522,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     }
     final c = shown == shown.roundToDouble()
         ? shown.toInt().toString()
-        : shown.toStringAsFixed(1);
+        : shown.toStringAsFixed(2);
     return '$c GB';
   }
 
@@ -2394,7 +2542,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         expireStr.contains('VIP') ||
         expireStr.contains('Unlimited') ||
         ((total == 0 || total == null) && (expireStr == '0' || expireStr == '0 روز' || expireStr == 'منقضی شده'))) {
-      return 'نامحدود';
+      return '∞';
     }
 
     // متن API را خراب نکن: «۲۴ ساعت مانده» نباید بشود «۲۴ روز»
@@ -2414,7 +2562,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     if (expireStr.contains('روز')) {
       final d = int.tryParse(expireStr.replaceAll(RegExp(r'[^0-9]'), ''));
       if (d != null) {
-        if (d <= 0 && (total == 0 || total == null)) return 'نامحدود';
+        if (d <= 0 && (total == 0 || total == null)) return '∞';
         if (d <= 0) return 'منقضی شده';
         return '$d روز';
       }
@@ -2424,7 +2572,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     // عدد خالص از API
     final intVal = int.tryParse(expireStr.replaceAll(RegExp(r'[^0-9\-]'), ''));
     if (intVal != null) {
-      if (intVal <= 0 && (total == 0 || total == null)) return 'نامحدود';
+      if (intVal <= 0 && (total == 0 || total == null)) return '∞';
       if (intVal <= 0) return 'منقضی شده';
       return '$intVal روز';
     }
@@ -2555,6 +2703,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   Future<void> _clearActiveSession(SharedPreferences prefs, {bool stopVpn = false}) async {
+    _mainTabIndex = 0;
     await prefs.remove('saved_username');
     await prefs.remove('saved_password');
     await prefs.remove('last_server_id');
@@ -2659,7 +2808,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         }
       } catch (_) {}
     }
-    final prefTheme = prefs.getString('pref_ui_theme') ?? 'classic';
+    final prefTheme = prefs.getString('pref_ui_theme') ?? 'jet';
     final prefAutoRefresh = prefs.getBool('pref_auto_refresh_on_start') ?? true;
     final prefAutoPing = prefs.getBool('pref_auto_ping_on_start') ?? false;
     final prefKeepServer = prefs.getBool('pref_prefer_last_server') ?? true;
@@ -2704,7 +2853,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         // ignore: discarded_futures
         _loadCachedTunnelBypass().then((_) => _refreshTunnelBypassIfNeeded());
         selectedVpnPackages = savedSelected;
-        uiThemeId = (prefTheme == 'jet') ? 'jet' : 'classic';
+        uiThemeId = (prefTheme == 'classic') ? 'classic' : 'jet';
       autoRefreshOnStart = prefAutoRefresh;
         autoPingOnStart = prefAutoPing;
         preferLastServer = prefKeepServer;
@@ -3534,6 +3683,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     String statusMsg = '';
     bool statusErr = false;
     bool sending = false;
+    bool includeDiagnostics = true;
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -3607,7 +3757,23 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      visualDensity: VisualDensity.compact,
+                      activeColor: const Color(0xFF00E5FF),
+                      value: includeDiagnostics,
+                      onChanged: (value) => setLocal(() => includeDiagnostics = value ?? false),
+                      title: const Text(
+                        'ضمیمه گزارش فنی و وضعیت اشتراک',
+                        style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: const Text(
+                        'شامل نسخه برنامه، وضعیت اتصال، اطلاعات اشتراک و رویدادهای اخیر؛ بدون رمز عبور و کانفیگ سرور',
+                        style: TextStyle(color: Colors.white54, fontSize: 10.5, height: 1.25),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
                     ElevatedButton(
                       onPressed: sending
                           ? null
@@ -3637,7 +3803,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                         'action': 'ticket_create',
                                         'device_id': deviceId,
                                         'subject': s,
-                                        'body': b,
+                                        'body': includeDiagnostics
+                                            ? '$b\n\n${_buildSupportDiagnosticReport(maxLogLines: 25)}'
+                                            : b,
                                         if ((_userController.text.trim().isNotEmpty
                                                 ? _userController.text.trim()
                                                 : (savedUser ?? ''))
@@ -3810,16 +3978,44 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     final d = data ?? userData;
     if (d == null) return false;
     if (d['has_subscription'] == false) return false;
-    final st = '${d['status'] ?? d['panel_status'] ?? ''}'.toLowerCase();
-    if (st == 'no_subscription') return false;
+    final st = '${d['status'] ?? d['panel_status'] ?? ''}'.trim().toLowerCase();
+    // وضعیت‌های منفی باید قبل از بررسی فهرست سرورها رد شوند؛
+    // inactive نباید به‌خاطر داشتن زیررشته active فعال تشخیص داده شود.
+    if (const {
+      'no_subscription',
+      'inactive',
+      'disabled',
+      'expired',
+      'deleted',
+      'off',
+      'offline',
+    }.contains(st)) {
+      return false;
+    }
+    // فهرست سرورها فقط وقتی وضعیت صریحاً غیرفعال نیست نشانه اشتراک قابل استفاده است.
     if (serverList.isNotEmpty) return true;
+    // فقط وضعیت‌های مثبتِ شناخته‌شده پذیرفته می‌شوند.
+    if (const {'active', 'enabled', 'enable', 'on', 'online'}.contains(st)) {
+      return true;
+    }
+    if (d['has_subscription'] == true) return true;
     final rem = d['remaining_gb'];
     final total = d['total_gb'];
+    // حجم نامحدود (total<=0) با remaining null/0 هم می‌تواند فعال باشد
+    if (total is num && total <= 0 && st != 'no_subscription') {
+      // اگر صریحاً منقضی زمانی نباشد
+      final exp = '${d['expire_days'] ?? ''}'.trim();
+      if (exp.contains('منقضی') || exp.contains('پایان')) return false;
+      return true;
+    }
     if (rem is num && rem > 0) return true;
     if (total is num && total > 0) return true;
     final exp = '${d['expire_days'] ?? ''}';
     if (exp.contains('بدون اشتراک')) return false;
-    return serverList.isNotEmpty;
+    if (exp.contains('نامحدود') || exp.contains('بدون انقضا') || exp.trim() == '∞') {
+      return true;
+    }
+    return false;
   }
 
   
@@ -4396,6 +4592,391 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     }
   }
 
+
+  Future<void> _openShopCenter({bool preferRenew = false}) async {
+    if (userData == null || savedUser == null) {
+      _showToast('ابتدا وارد حساب شوید');
+      return;
+    }
+    final t = ui;
+    final hasActive = _hasActiveSubscription();
+    final isTest = userData?['is_test_service'] == true || _isTestUsername(userData);
+    final needRenew = hasActive && !isTest && _shouldShowRenewInBot();
+    int tab = (preferRenew || needRenew) && hasActive && !isTest ? 1 : 0;
+    if (!hasActive || isTest) tab = 0;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: t.sheet,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModal) {
+            return Directionality(
+              textDirection: TextDirection.rtl,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Icon(Icons.shopping_cart_rounded, color: t.accent),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text('خرید و تمدید', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: Colors.white)),
+                          ),
+                          if (_needsShopAttention())
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: Colors.orangeAccent.withOpacity(0.2),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: Colors.orangeAccent.withOpacity(0.5)),
+                              ),
+                              child: Text(
+                                needRenew ? 'نیاز به تمدید' : (hasActive ? 'خرید پیشنهاد می‌شود' : 'بدون اشتراک فعال'),
+                                style: const TextStyle(color: Colors.orangeAccent, fontSize: 11, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _shopTabChip(
+                              label: 'خرید اشتراک',
+                              selected: tab == 0,
+                              color: const Color(0xFF00B8D4),
+                              onTap: () => setModal(() => tab = 0),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _shopTabChip(
+                              label: 'تمدید',
+                              selected: tab == 1,
+                              color: const Color(0xFF00C853),
+                              onTap: () => setModal(() => tab = 1),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      if (tab == 0) ...[
+                        Text(
+                          hasActive
+                              ? 'بسته یا نوع سرویس جدید برای همین حساب بخرید.'
+                              : 'هنوز اشتراک فعالی ندارید. یک بسته انتخاب کنید تا فعال شود.',
+                          style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.35),
+                        ),
+                        const SizedBox(height: 14),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF00B8D4),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            ),
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              _openPurchasePlans();
+                            },
+                            icon: const Icon(Icons.shopping_bag_rounded),
+                            label: const Text('مشاهده پلن‌ها و خرید', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                        ),
+                      ] else ...[
+                        if (!hasActive || isTest) ...[
+                          Text(
+                            isTest
+                                ? 'اشتراک تست قابل تمدید نیست. از تب خرید، بسته اصلی بگیرید.'
+                                : 'اشتراک فعالی برای تمدید نیست. ابتدا خرید کنید.',
+                            style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.35),
+                          ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton(
+                              onPressed: () => setModal(() => tab = 0),
+                              child: const Text('رفتن به خرید'),
+                            ),
+                          ),
+                        ] else ...[
+                          Text(
+                            needRenew
+                                ? 'حجم یا زمان این سرویس رو به اتمام است. تمدید روی همین سرویس اعمال می‌شود.'
+                                : 'می‌توانید همین سرویس را تمدید کنید یا از تب خرید بسته دیگری بگیرید.',
+                            style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.35),
+                          ),
+                          if (profiles.length > 1) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.04),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: Colors.white12),
+                              ),
+                              child: Text(
+                                'چند اشتراک ذخیره دارید. تمدید روی حساب فعلی (${savedUser ?? "—"}) است. برای تمدید دیگری اول از «اشتراک‌ها» همان را فعال کنید.',
+                                style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.35),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF00C853),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              ),
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _openRenewPlans();
+                              },
+                              icon: const Icon(Icons.autorenew_rounded),
+                              label: Text('تمدید ${savedUser ?? "اشتراک فعلی"}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              _openTelegram(telegramBotUrl);
+                            },
+                            icon: Icon(Icons.telegram, size: 16, color: t.muted),
+                            label: Text('تمدید از ربات تلگرام', style: TextStyle(color: t.muted, fontSize: 12)),
+                          ),
+                        ],
+                      ],
+                      const SizedBox(height: 8),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _shopTabChip({
+    required String label,
+    required bool selected,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: selected ? color.withOpacity(0.22) : Colors.white.withOpacity(0.04),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: selected ? color : Colors.white12, width: selected ? 1.4 : 1),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(color: selected ? color : Colors.white70, fontWeight: FontWeight.bold, fontSize: 13),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _fetchAppNotifications({bool silent = true}) async {
+    if (savedUser == null || savedPass == null) return;
+    try {
+      final res = await http.post(
+        Uri.parse('https://majid6064.ir/app_notifications_api.php'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'action': 'list', 'username': savedUser, 'password': savedPass}),
+      ).timeout(const Duration(seconds: 12));
+      if (res.statusCode != 200) return;
+      final data = jsonDecode(res.body);
+      if (data is! Map || data['ok'] != true) return;
+      final list = (data['items'] is List)
+          ? List<Map<String, dynamic>>.from((data['items'] as List).map((e) => Map<String, dynamic>.from(e as Map)))
+          : <Map<String, dynamic>>[];
+      final unread = data['unread'] is num
+          ? (data['unread'] as num).toInt()
+          : list.where((e) => e['read'] != true).length;
+      if (!mounted) return;
+      setState(() {
+        _appNotifs = list;
+        _notifUnread = unread;
+      });
+    } catch (_) {
+      if (!silent) _showToast('دریافت اعلان‌ها ناموفق', isError: true);
+    }
+  }
+
+  Future<void> _openNotificationsCenter() async {
+    await _fetchAppNotifications(silent: true);
+    if (!mounted) return;
+    final t = ui;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: t.sheet,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: SafeArea(
+            child: SizedBox(
+              height: MediaQuery.of(ctx).size.height * 0.72,
+              child: Column(
+                children: [
+                  const SizedBox(height: 10),
+                  Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4))),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: Row(
+                      children: [
+                        Icon(Icons.notifications_rounded, color: t.accent),
+                        const SizedBox(width: 8),
+                        const Expanded(child: Text('اعلان‌ها', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: Colors.white))),
+                        TextButton(
+                          onPressed: () async {
+                            await _markAllNotifsRead();
+                            if (ctx.mounted) {
+                              Navigator.pop(ctx);
+                              _openNotificationsCenter();
+                            }
+                          },
+                          child: const Text('خواندن همه', style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: _appNotifs.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Text(
+                                'فعلاً اعلانی نیست.\nبه‌روزرسانی‌ها و پیام‌های مهم اینجا می‌آیند.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: t.muted, height: 1.4),
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                            itemCount: _appNotifs.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 8),
+                            itemBuilder: (_, i) {
+                              final n = _appNotifs[i];
+                              final read = n['read'] == true || n['read'] == 1 || n['read'] == '1';
+                              return Material(
+                                color: read ? Colors.white.withOpacity(0.03) : t.accent.withOpacity(0.08),
+                                borderRadius: BorderRadius.circular(14),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () async {
+                                    await _markNotifRead('${n['id'] ?? ''}');
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(12),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            if (!read)
+                                              Container(
+                                                width: 8,
+                                                height: 8,
+                                                margin: const EdgeInsets.only(left: 6),
+                                                decoration: const BoxDecoration(color: Colors.redAccent, shape: BoxShape.circle),
+                                              ),
+                                            Expanded(
+                                              child: Text(
+                                                '${n['title'] ?? 'اعلان'}',
+                                                style: TextStyle(
+                                                  color: Colors.white,
+                                                  fontWeight: read ? FontWeight.w500 : FontWeight.bold,
+                                                  fontSize: 13.5,
+                                                ),
+                                              ),
+                                            ),
+                                            Text('${n['created_at'] ?? ''}', style: TextStyle(color: t.muted, fontSize: 10)),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text('${n['body'] ?? ''}', style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.35)),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _markNotifRead(String id) async {
+    if (id.isEmpty || savedUser == null) return;
+    try {
+      await http.post(
+        Uri.parse('https://majid6064.ir/app_notifications_api.php'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'action': 'mark_read', 'username': savedUser, 'password': savedPass, 'id': id}),
+      ).timeout(const Duration(seconds: 10));
+      for (final n in _appNotifs) {
+        if ('${n['id']}' == id) n['read'] = true;
+      }
+      _notifUnread = _appNotifs.where((e) => e['read'] != true && e['read'] != 1 && e['read'] != '1').length;
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  Future<void> _markAllNotifsRead() async {
+    if (savedUser == null) return;
+    try {
+      await http.post(
+        Uri.parse('https://majid6064.ir/app_notifications_api.php'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'action': 'mark_all_read', 'username': savedUser, 'password': savedPass}),
+      ).timeout(const Duration(seconds: 10));
+      for (final n in _appNotifs) {
+        n['read'] = true;
+      }
+      _notifUnread = 0;
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
   Future<void> _openPurchasePlans() async {
     if (savedUser == null || savedPass == null) {
       _showToast('ابتدا وارد حساب شوید');
@@ -4674,10 +5255,16 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           await prefs.setString('saved_username', username);
           await prefs.setString('saved_password', password);
           await _upsertProfile(username, password);
-        await _syncAppServicesFromApi(username, password);
 
-          final List<dynamic> rawServers = data['servers'] ?? [];
-          final parsed = rawServers.map((s) => ServerModel.fromJson(s)).toList();
+          final List<dynamic> rawServers = (data['servers'] is List) ? (data['servers'] as List) : const [];
+          final List<ServerModel> parsed = [];
+          for (final s in rawServers) {
+            try {
+              if (s is Map) {
+                parsed.add(ServerModel.fromJson(Map<String, dynamic>.from(s)));
+              }
+            } catch (_) {}
+          }
           final restoreIdx = _indexOfSavedServerFromPrefs(parsed, prefs);
 
           try {
@@ -4686,9 +5273,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             await prefs.setString('cached_for_username', username);
           } catch (_) {}
 
+          // اول UI را وارد کن تا اگر sync بعدی کند شد کاربر گیر نکند
           if (mounted) {
             setState(() {
-              userData = data;
+              userData = Map<String, dynamic>.from(data as Map);
               savedUser = username;
               savedPass = password;
               serverList = parsed;
@@ -4696,6 +5284,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                   parsed.isEmpty ? 0 : restoreIdx.clamp(0, parsed.length - 1);
             });
           }
+
+          // همگام‌سازی سرویس‌های فرعی در پس‌زمینه (خطایش ورود را بلاک نکند)
+          unawaited(_syncAppServicesFromApi(username, password));
 
           if (parsed.isNotEmpty) {
             final idx = restoreIdx.clamp(0, parsed.length - 1);
@@ -4722,6 +5313,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               fromManualRefresh: isManualRefresh,
             );
           } catch (_) {}
+
+          // مرکز اعلان‌ها (بدون اثر روی VPN)
+          unawaited(_fetchAppNotifications(silent: true));
 
           if (parsed.isNotEmpty) {
             // پینگ: دستی، یا اگر کاربر در تنظیمات روشن کرده باشد
@@ -4892,33 +5486,51 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
   Future<void> _pingAllServers({bool allowFallbackSwitch = true}) async {
     if (serverList.isEmpty || isPingingAll) return;
-    setState(() => isPingingAll = true);
+    final targets = List<ServerModel>.from(serverList);
+    _connLog('ping started servers=${targets.length} mode=${connectionModeSmart ? 'smart' : 'manual'}');
+    if (mounted) setState(() => isPingingAll = true);
 
-    // مرحله ۱: TCP موازی سریع — قطع‌های واضح فوراً قرمز/ناموجود
-    await Future.wait(serverList.map((s) async {
-      final p = await _testTcpPing(s.host, s.port);
-      if (mounted) {
-        setState(() => s.ping = p);
+    try {
+      // مرحله ۱: TCP موازی سریع — قطع‌های واضح فوراً ناموجود می‌شوند.
+      await Future.wait(targets.map((server) async {
+        final value = await _testTcpPing(server.host, server.port);
+        server.ping = value;
+        if (mounted) setState(() {});
+      }));
+      if (!mounted) return;
+
+      final tcpAlive = targets.where((server) => server.ping > 0).toList();
+      _connLog('ping TCP complete alive=${tcpAlive.length}/${targets.length}');
+
+      // مرحله ۲: سنجش تأخیر واقعی از هسته Xray برای سرورهای دارای TCP.
+      if (tcpAlive.isNotEmpty) {
+        await _mapConcurrent(tcpAlive, 4, (server) async {
+          final value = await _testRealDelay(server);
+          server.ping = value;
+          if (mounted) setState(() {});
+        });
       }
-    }));
+      if (!mounted) return;
 
-    if (!mounted) return;
+      _sortServersByPing(keepSelection: true);
+      try {
+        await _preferLastServerOrFallback(allowFallbackSwitch: allowFallbackSwitch);
+      } catch (e) {
+        _connLog('ping selection persistence failed: $e');
+      }
 
-    // مرحله ۲: فقط روی سرورهایی که TCP سبز شدند، real-delay از هسته
-    // (CDN/فرانت سبز دروغین را فیلتر می‌کند — مثل Happ)
-    final candidates = serverList.where((s) => s.ping > 0).toList();
-    if (candidates.isNotEmpty) {
-      await _mapConcurrent(candidates, 4, (s) async {
-        final real = await _testRealDelay(s);
-        if (mounted) {
-          setState(() => s.ping = real);
-        }
-      });
-    }
-
-    if (mounted) {
-      setState(() => _sortServersByPing(keepSelection: true));
-      await _preferLastServerOrFallback(allowFallbackSwitch: allowFallbackSwitch);
+      final alive = serverList.where((server) => server.ping > 0).toList();
+      final best = alive.isEmpty
+          ? 'none'
+          : '${alive.reduce((a, b) => a.ping <= b.ping ? a : b).name}';
+      _connLog('ping finished alive=${alive.length}/${serverList.length} best=$best');
+    } catch (e) {
+      _connLog('ping failed: ${e.runtimeType}: $e');
+      if (mounted) {
+        _showToast('آزمون پینگ با خطا روبه‌رو شد؛ گزارش فنی را برای پشتیبانی ارسال کن', isError: true);
+      }
+    } finally {
+      // حتی در صورت خطا، دکمه تست مجدد دوباره فعال شود.
       if (mounted) setState(() => isPingingAll = false);
     }
   }
@@ -5791,18 +6403,20 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: t.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: glowColor.withOpacity(0.38), width: 1.15),
-        boxShadow: [
-          BoxShadow(
-            color: glowColor.withOpacity(isConnected ? 0.22 : 0.10),
-            blurRadius: 10,
-            spreadRadius: 0.5,
-          ),
-        ],
-      ),
+      decoration: isJetTheme
+          ? _dashCardDeco(borderColor: glowColor, radius: 16)
+          : BoxDecoration(
+              color: t.card,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: glowColor.withOpacity(0.38), width: 1.15),
+              boxShadow: [
+                BoxShadow(
+                  color: glowColor.withOpacity(isConnected ? 0.22 : 0.10),
+                  blurRadius: 10,
+                  spreadRadius: 0.5,
+                ),
+              ],
+            ),
       child: Row(
         children: [
           Container(
@@ -5891,20 +6505,36 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     }
 
     Widget detail(String label, String value, IconData icon, Color color) {
+      // فقط مقدار ∞ می‌شود؛ آیکون و برچسب (باقی‌مانده/کل حجم/اعتبار) ثابت می‌مانند
+      final isInf = value.trim() == '∞' || value.contains('نامحدود');
+      final shown = isInf ? '∞' : value;
       return Expanded(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: color, size: 16),
+            Icon(icon, color: isInf ? const Color(0xFFA78BFA) : color, size: 16),
             const SizedBox(height: 3),
             Text(
-              value,
+              shown,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800),
+              style: TextStyle(
+                color: isInf ? const Color(0xFFC4B5FD) : Colors.white,
+                fontSize: isInf ? 16 : 11.5,
+                fontWeight: FontWeight.w900,
+                height: 1.0,
+                shadows: isInf
+                    ? const [Shadow(color: Color(0xAA8B5CF6), blurRadius: 8)]
+                    : null,
+              ),
             ),
             const SizedBox(height: 2),
-            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.muted, fontSize: 9)),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: t.muted, fontSize: 9),
+            ),
           ],
         ),
       );
@@ -5912,12 +6542,14 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.symmetric(horizontal: 12, vertical: jet ? 9 : 11),
-      decoration: BoxDecoration(
-        color: t.card,
-        borderRadius: BorderRadius.circular(jet ? 18 : 14),
-        border: Border.all(color: t.accent.withOpacity(jet ? 0.32 : 0.2)),
-      ),
+      padding: EdgeInsets.symmetric(horizontal: 12, vertical: jet ? 10 : 11),
+      decoration: jet
+          ? _dashCardDeco(borderColor: t.accent, radius: 18)
+          : BoxDecoration(
+              color: t.card,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: t.accent.withOpacity(0.2)),
+            ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -5994,35 +6626,51 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }) {
     final t = ui;
     final Color fg = filled ? const Color(0xFF0A0E1A) : color;
+    // فاز B: ظاهر شیشه‌ای ملایم بدون تغییر منطق
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         child: Ink(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(18),
             gradient: filled
                 ? LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [color, Color.lerp(color, Colors.black, 0.18)!],
+                    colors: [
+                      Color.lerp(color, Colors.white, 0.18)!,
+                      color.withOpacity(0.90),
+                      Color.lerp(color, const Color(0xFF0B1020), 0.35)!,
+                    ],
+                    stops: const [0.0, 0.48, 1.0],
                   )
-                : null,
-            color: filled ? null : t.card,
+                : LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Colors.white.withOpacity(0.12),
+                      const Color(0xFF121A32).withOpacity(0.75),
+                      Colors.white.withOpacity(0.04),
+                    ],
+                  ),
             border: Border.all(
-              color: color.withOpacity(filled ? 0.85 : 0.45),
-              width: filled ? 0 : 1.2,
+              color: color.withOpacity(filled ? 0.70 : 0.45),
+              width: 1.25,
             ),
-            boxShadow: filled
-                ? [
-                    BoxShadow(
-                      color: color.withOpacity(0.28),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ]
-                : null,
+            boxShadow: [
+              BoxShadow(
+                color: color.withOpacity(filled ? 0.38 : 0.16),
+                blurRadius: filled ? 20 : 12,
+                offset: const Offset(0, 6),
+              ),
+              BoxShadow(
+                color: const Color(0xFF8B5CF6).withOpacity(0.10),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -6255,7 +6903,11 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                   fetch: true,
                                 );
                                 if (mounted) {
-                                  _showToast('اشتراک فعال شد', isError: false);
+                                  if (userData != null && savedUser == u) {
+                                    _showToast('اشتراک فعال شد', isError: false);
+                                  } else {
+                                    _showToast('ورود این اشتراک ناموفق بود — رمز یا ارتباط را بررسی کنید', isError: true);
+                                  }
                                 }
                               },
                             ),
@@ -6497,27 +7149,46 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     required IconData icon,
     required Color color,
   }) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 16, color: color.withOpacity(0.9)),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.w800,
-            fontSize: 12,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            color.withOpacity(0.16),
+            Colors.white.withOpacity(0.04),
+            Colors.black.withOpacity(0.18),
+          ],
+        ),
+        border: Border.all(color: color.withOpacity(0.35)),
+        boxShadow: [
+          BoxShadow(color: color.withOpacity(0.12), blurRadius: 10, offset: const Offset(0, 3)),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: color.withOpacity(0.95)),
+          const SizedBox(height: 3),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+              fontSize: 11.5,
+            ),
           ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: TextStyle(color: Colors.white54, fontSize: 9.5, fontWeight: FontWeight.w600),
-        ),
-      ],
+          const SizedBox(height: 1),
+          Text(
+            label,
+            style: TextStyle(color: Colors.white54, fontSize: 9, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
     );
   }
 
@@ -6578,7 +7249,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         onTap: _toggleConnect,
         onLongPress: () {
           setState(() => _jetAnimStyle = (_jetAnimStyle + 1) % 4);
-          const names = ['مدار نئون (پسند قبلی)', 'حلقه پالس', 'رادار چرخشی', 'دو حلقه مخالف'];
+          const names = ['مدار نئون اصلی', 'تنفس نئون', 'جرقه مداری', 'جریان انرژی'];
           _showToast('انیمیشن: ${names[_jetAnimStyle]}');
         },
         child: AnimatedBuilder(
@@ -6604,10 +7275,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 ? (0.96 + (_pulseAnimation.value - 0.96) * 1.55)
                 : (isConnected ? _pulseAnimation.value : 1.0);
             final glowOp = isConnecting
-                ? 0.52
-                : (isConnected ? 0.32 + (_pulseAnimation.value - 0.96) * 1.0 : 0.16);
+                ? 0.68
+                : (isConnected ? 0.42 + (_pulseAnimation.value - 0.96) * 1.25 : 0.26);
 
-            const double outer = 168;
+            const double outer = 156;
             final String stateLabel = isConnecting
                 ? 'CONNECTING'
                 : (isConnected ? 'PROTECTED' : 'READY');
@@ -6655,73 +7326,75 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 ),
               ));
             } else if (style == 1) {
-              // مدل ۱: حلقه‌های پالسی گسترش‌یابنده
-              final p = _pulseAnimation.value;
-              for (final scale in [0.72, 0.86, 1.0]) {
-                final s = scale * (0.92 + (p - 0.96) * 0.35);
-                fx.add(Container(
-                  width: outer * s.clamp(0.7, 1.08),
-                  height: outer * s.clamp(0.7, 1.08),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: neon.withOpacity(isConnecting ? 0.55 : (isConnected ? 0.35 : 0.18)),
-                      width: isConnecting ? 2.4 : 1.6,
-                    ),
-                  ),
-                ));
-              }
-            } else if (style == 2) {
-              // مدل ۲: رادار / جاروب چرخشی
-              fx.add(Transform.rotate(
-                angle: angle,
-                child: Container(
-                  width: outer - 6,
-                  height: outer - 6,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: SweepGradient(
-                      colors: [
-                        Colors.transparent,
-                        neon.withOpacity(isConnecting ? 0.55 : 0.28),
-                        neon2.withOpacity(isConnecting ? 0.35 : 0.14),
-                        Colors.transparent,
-                      ],
-                      stops: const [0.0, 0.18, 0.42, 1.0],
-                    ),
-                  ),
-                ),
-              ));
+              // مدل ۱: تنفس نئون — یک حلقه نرم با تغییر آرام نور و اندازه
+              final breath = ((_pulseAnimation.value - 0.96) / 0.11).clamp(0.0, 1.0).toDouble();
+              final ringScale = 0.96 + breath * 0.035;
               fx.add(Container(
-                width: outer - 14,
-                height: outer - 14,
+                width: outer * ringScale,
+                height: outer * ringScale,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  border: Border.all(color: neon.withOpacity(0.28), width: 1.2),
+                  border: Border.all(
+                    color: neon.withOpacity((isConnecting ? 0.58 : 0.22) + breath * 0.16),
+                    width: isConnecting ? 2.2 : 1.6,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: neon.withOpacity((isConnecting ? 0.24 : 0.10) + breath * 0.10),
+                      blurRadius: 18 + breath * 10,
+                      spreadRadius: 1,
+                    ),
+                  ],
+                ),
+              ));
+            } else if (style == 2) {
+              // مدل ۲: جرقه مداری — حرکت نقطه‌های نورانی روی یک مدار باریک
+              fx.add(Container(
+                width: outer - 10,
+                height: outer - 10,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: neon.withOpacity(0.20), width: 1.1),
+                ),
+              ));
+              fx.add(Transform.rotate(
+                angle: angle * 1.35,
+                child: CustomPaint(
+                  size: const Size(outer, outer),
+                  painter: _OrbitDotsPainter(
+                    color: neon.withOpacity(isConnecting ? 1.0 : 0.82),
+                    color2: neon2.withOpacity(isConnecting ? 0.82 : 0.62),
+                  ),
                 ),
               ));
             } else {
-              // مدل ۳: دو حلقه خلاف جهت
+              // مدل ۳: جریان انرژی — جاروب رنگی آرام روی حلقه بیرونی
               fx.add(Transform.rotate(
-                angle: angle,
+                angle: angle * 0.72,
                 child: Container(
                   width: outer - 8,
                   height: outer - 8,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    border: Border.all(color: neon.withOpacity(0.55), width: 2.2),
+                    gradient: SweepGradient(
+                      colors: [
+                        Colors.transparent,
+                        neon.withOpacity(isConnecting ? 0.50 : 0.25),
+                        neon2.withOpacity(isConnecting ? 0.38 : 0.18),
+                        Colors.transparent,
+                      ],
+                      stops: const [0.0, 0.24, 0.48, 1.0],
+                    ),
+                    border: Border.all(color: neon.withOpacity(0.18), width: 1.0),
                   ),
                 ),
               ));
-              fx.add(Transform.rotate(
-                angle: angleRev,
-                child: Container(
-                  width: outer - 28,
-                  height: outer - 28,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: neon2.withOpacity(0.5), width: 1.8),
-                  ),
+              fx.add(Container(
+                width: outer - 18,
+                height: outer - 18,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: neon2.withOpacity(0.24), width: 1.0),
                 ),
               ));
             }
@@ -6827,8 +7500,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           return Transform.scale(
             scale: scale,
             child: SizedBox(
-              width: 165,
-              height: 165,
+              width: 148,
+              height: 148,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
@@ -6943,86 +7616,563 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     );
   }
 
+  /// فاصله افقی ایده‌آل نسبت به عرض گوشی (بدون شلوغی / بدون حاشیه زیاد)
+  double _idealHPad(BuildContext context) {
+    final w = MediaQuery.sizeOf(context).width;
+    if (w < 340) return 10;
+    if (w < 380) return 12;
+    if (w > 430) return 18;
+    return 14;
+  }
+
+  /// اندازه هدف برای کارت‌های داشبورد روی موبایل
+  double _idealContentMaxWidth(BuildContext context) {
+    final w = MediaQuery.sizeOf(context).width;
+    // بیشتر گوشی‌ها؛ از عرض بیش‌ازحد تبلت جلوگیری می‌کند
+    return w >= 500 ? 460 : w;
+  }
+
+  Widget _buildMainBody(BuildContext context) {
+    final t = ui;
+    if (isLoading) {
+      return Center(child: CircularProgressIndicator(color: t.accent));
+    }
+    if (savedUser == null || userData == null) {
+      return _buildLoginView();
+    }
+    switch (_mainTabIndex) {
+      case 1:
+        return _buildShopTab(context);
+      case 2:
+        return _buildSupportTab(context);
+      case 3:
+        return _buildMyConfigSkeletonTab(context);
+      case 0:
+      default:
+        return _buildDashboardView();
+    }
+  }
+
+  Widget _buildShopTab(BuildContext context) {
+    final t = ui;
+    final pad = _idealHPad(context);
+    final canShop = savedUser != null && userData != null;
+    final hasActive = canShop && _hasActiveSubscription();
+    final isTest = canShop && (userData?['is_test_service'] == true || _isTestUsername(userData));
+    final needRenew = hasActive && !isTest && _shouldShowRenewInBot();
+    final String shopTitle = needRenew
+        ? 'تمدید اشتراک'
+        : (hasActive ? 'خرید و تمدید' : 'خرید اشتراک');
+    final String shopSubtitle = needRenew
+        ? 'سرویس فعلی را ادامه بده تا قطع نشود'
+        : (hasActive
+            ? 'تمدید سرویس فعلی یا انتخاب پلن جدید'
+            : 'پلن مناسب را انتخاب کن و همان لحظه فعال شود');
+    final Color shopColor = needRenew ? const Color(0xFF00C853) : t.accent;
+    final IconData shopIcon = needRenew ? Icons.autorenew_rounded : Icons.storefront_rounded;
+
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: _idealContentMaxWidth(context)),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(pad, 12, pad, 20),
+            children: [
+              Text('فروشگاه', textAlign: TextAlign.center,
+                  style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 6),
+              Text(
+                'اینجا می‌توانید اشتراک جدید بخرید یا سرویس فعلی را تمدید کنید.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: t.muted, fontSize: 12, height: 1.35),
+              ),
+              const SizedBox(height: 16),
+              if (!canShop)
+                Text('ابتدا وارد حساب شوید.', textAlign: TextAlign.center, style: TextStyle(color: t.muted))
+              else ...[
+                _buildDashboardActionTile(
+                  title: shopTitle,
+                  subtitle: shopSubtitle,
+                  icon: shopIcon,
+                  color: shopColor,
+                  onTap: isLoading
+                      ? null
+                      : () => _openShopCenter(preferRenew: needRenew),
+                ),
+                if (userData?['can_claim_test'] == true) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFFFC107),
+                      side: const BorderSide(color: Color(0xFFFFC107)),
+                      minimumSize: const Size(double.infinity, 46),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: isLoading ? null : _claimFreeTest,
+                    icon: const Icon(Icons.card_giftcard_rounded, size: 18),
+                    label: const Text('دریافت تست رایگان', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                ],
+                if (_needsShopAttention()) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.orangeAccent.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.orangeAccent.withOpacity(0.35)),
+                    ),
+                    child: Text(
+                      needRenew
+                          ? 'سرویس شما رو به اتمام است. برای قطع‌نشدن، همین حالا تمدید کنید.'
+                          : 'هنوز اشتراک فعالی ندارید. از دکمه بالا پلن مناسب را انتخاب کنید.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.w600, fontSize: 12.5),
+                    ),
+                  ),
+                ],
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSupportTab(BuildContext context) {
+    final t = ui;
+    final pad = _idealHPad(context);
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: _idealContentMaxWidth(context)),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(pad, 12, pad, 20),
+            children: [
+              Text('پشتیبانی', textAlign: TextAlign.center,
+                  style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 6),
+              Text(
+                'سریع‌ترین راه ارتباط با ما داخل خود اپ است',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: t.muted, fontSize: 12, height: 1.35),
+              ),
+              const SizedBox(height: 16),
+              // کارت بزرگ و متمایز ثبت تیکت
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: _openSupportTicketsSheet,
+                  borderRadius: BorderRadius.circular(22),
+                  child: Ink(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(22),
+                      gradient: LinearGradient(
+                        begin: Alignment.topRight,
+                        end: Alignment.bottomLeft,
+                        colors: [
+                          t.success.withOpacity(0.95),
+                          const Color(0xFF00BFA5),
+                          t.accent.withOpacity(0.85),
+                        ],
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: t.success.withOpacity(0.35),
+                          blurRadius: 22,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                      border: Border.all(color: Colors.white.withOpacity(0.22), width: 1.2),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 54,
+                            height: 54,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withOpacity(0.18),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: Colors.white24),
+                            ),
+                            child: const Icon(Icons.support_agent_rounded, color: Colors.white, size: 30),
+                          ),
+                          const SizedBox(width: 14),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'ثبت تیکت / پیام‌ها',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                SizedBox(height: 4),
+                                Text(
+                                  'مشکل اتصال، خرید، رمز یا تمدید را همین‌جا بفرست — پاسخ ادمین داخل اپ می‌آید',
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 11.5,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.arrow_back_ios_new_rounded, size: 14, color: Colors.white70),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text('راه‌های دیگر', textAlign: TextAlign.center,
+                  style: TextStyle(color: t.muted, fontSize: 11, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 10),
+              _buildDashboardActionTile(
+                title: 'ربات تلگرام',
+                subtitle: 'JetConfig1bot',
+                icon: Icons.telegram,
+                color: const Color(0xFF29B6F6),
+                onTap: () => _openTelegram(telegramBotUrl),
+              ),
+              const SizedBox(height: 10),
+              _buildDashboardActionTile(
+                title: 'کانال اطلاع‌رسانی',
+                subtitle: 'اخبار و آموزش',
+                icon: Icons.campaign_rounded,
+                color: t.accent,
+                onTap: () => _openTelegram(telegramChannelUrl),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMyConfigSkeletonTab(BuildContext context) {
+    final t = ui;
+    final pad = _idealHPad(context);
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: _idealContentMaxWidth(context)),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(pad, 20, pad, 20),
+            children: [
+              Icon(Icons.hub_rounded, size: 48, color: t.accent.withOpacity(0.85)),
+              const SizedBox(height: 12),
+              Text(
+                'کانفیگ‌های من',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                decoration: BoxDecoration(
+                  color: t.card,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: t.accent.withOpacity(0.28)),
+                ),
+                child: Text(
+                  'به‌زودی می‌توانید لینک اشتراک یا کانفیگ شخصی را اینجا اضافه کنید و مدیریت کنید.\n\n'
+                  'فعلاً از ورود با نام کاربری JET یا اشتراک‌های همین حساب استفاده کنید.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.45),
+                ),
+              ),
+              const SizedBox(height: 14),
+              if (savedUser != null)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: t.accent,
+                    side: BorderSide(color: t.accent.withOpacity(0.5)),
+                    minimumSize: const Size(double.infinity, 46),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: _showProfilesSheet,
+                  icon: const Icon(Icons.people_alt_rounded, size: 18),
+                  label: const Text('مدیریت اشتراک‌های همین حساب', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPhaseABottomBar(BuildContext context) {
+    final t = ui;
+    final loggedIn = savedUser != null && userData != null;
+    if (!loggedIn) return const SizedBox.shrink();
+
+    Widget item({
+      required int index,
+      required IconData icon,
+      required String label,
+      bool prominent = false,
+      bool badge = false,
+    }) {
+      final selected = _mainTabIndex == index;
+      final color = selected ? t.accent : t.muted;
+      return Expanded(
+        child: InkWell(
+          onTap: () {
+            if (_mainTabIndex == index) return;
+            setState(() => _mainTabIndex = index);
+          },
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: prominent ? 6 : 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: EdgeInsets.all(prominent ? 8 : 4),
+                      decoration: BoxDecoration(
+                        color: selected && prominent ? t.accent.withOpacity(0.16) : Colors.transparent,
+                        borderRadius: BorderRadius.circular(14),
+                        border: selected && prominent
+                            ? Border.all(color: t.accent.withOpacity(0.35))
+                            : null,
+                      ),
+                      child: Icon(icon, size: prominent ? 26 : 22, color: color),
+                    ),
+                    if (badge)
+                      Positioned(
+                        right: -2,
+                        top: -2,
+                        child: Container(
+                          width: 9,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            color: Colors.orangeAccent,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: t.bg, width: 1),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: prominent ? 11 : 10,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Material(
+      color: Colors.transparent,
+      elevation: 0,
+      child: SafeArea(
+        top: false,
+        child: Container(
+          height: 64,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                const Color(0xFF0B1224).withOpacity(0.72),
+                const Color(0xFF070B18).withOpacity(0.96),
+              ],
+            ),
+            border: Border(
+              top: BorderSide(color: t.accent.withOpacity(0.35), width: 1.1),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: t.accent.withOpacity(0.12),
+                blurRadius: 16,
+                offset: const Offset(0, -4),
+              ),
+            ],
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              // در RTL: ترتیب children از راست به چپ رسم می‌شود
+              // می‌خواهیم از راست به چپ: خانه | فروشگاه | پشتیبانی | کانفیگ
+              item(index: 0, icon: Icons.home_rounded, label: 'خانه', prominent: true),
+              item(
+                index: 1,
+                icon: Icons.storefront_rounded,
+                label: 'فروشگاه',
+                badge: _needsShopAttention(),
+              ),
+              item(index: 2, icon: Icons.support_agent_rounded, label: 'پشتیبانی'),
+              item(index: 3, icon: Icons.hub_outlined, label: 'کانفیگ من'),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPhaseAAppBarTitle(BuildContext context) {
+    final t = ui;
+    // Row در RTL: فرزند اول سمت راست صفحه است
+    return Row(
+      children: [
+        // راست: بروزرسانی اشتراک + اعلان + اشتراک‌ها
+        if (savedUser != null && savedPass != null)
+          IconButton(
+            tooltip: 'بروزرسانی اشتراک',
+            visualDensity: VisualDensity.compact,
+            onPressed: (isLoading || isRefreshingServers)
+                ? null
+                : () {
+                    _fetchUserData(savedUser!, savedPass!, isManualRefresh: true);
+                  },
+            icon: (isLoading || isRefreshingServers)
+                ? SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: t.success),
+                  )
+                : Icon(Icons.sync_rounded, color: t.success, size: 22),
+          ),
+        IconButton(
+          tooltip: 'اعلان‌ها',
+          visualDensity: VisualDensity.compact,
+          onPressed: (savedUser == null) ? null : _openNotificationsCenter,
+          icon: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Icon(Icons.notifications_none_rounded, color: t.accent, size: 22),
+              if (_notifUnread > 0)
+                Positioned(
+                  right: -3,
+                  top: -3,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: Colors.redAccent,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    constraints: const BoxConstraints(minWidth: 14),
+                    child: Text(
+                      _notifUnread > 9 ? '9+' : '$_notifUnread',
+                      style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (savedUser != null || profiles.isNotEmpty)
+          IconButton(
+            tooltip: 'اشتراک‌ها',
+            visualDensity: VisualDensity.compact,
+            onPressed: _showProfilesSheet,
+            icon: Icon(Icons.people_alt_rounded, color: t.accent, size: 21),
+          ),
+        // وسط: برند
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    padding: const EdgeInsets.all(2.5),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: t.accent.withOpacity(0.32), width: 1),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(7),
+                      child: Image.network(
+                        appLogoUrl,
+                        width: 28,
+                        height: 28,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) =>
+                            Icon(Icons.rocket_launch_rounded, color: t.accent, size: 20),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Flexible(
+                    child: Text(
+                      'JET VPN',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: t.text,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 15.5,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        // چپ: همبرگری = تنظیمات
+        IconButton(
+          tooltip: 'منو / تنظیمات',
+          visualDensity: VisualDensity.compact,
+          onPressed: _openSettings,
+          icon: Icon(Icons.menu_rounded, color: t.accent, size: 24),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = ui;
+    final loggedIn = savedUser != null && userData != null;
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: t.bg,
         appBar: AppBar(
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.network(
-                  appLogoUrl,
-                  width: 28,
-                  height: 28,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Icon(Icons.rocket_launch_rounded, color: t.accent),
-                ),
-              ),
-              const SizedBox(width: 8),
-              const Text('JET VPN', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.5)),
-            ],
-          ),
-          centerTitle: true,
+          automaticallyImplyLeading: false,
+          titleSpacing: 4,
+          title: _buildPhaseAAppBarTitle(context),
+          centerTitle: false,
           backgroundColor: Colors.transparent,
           elevation: 0,
-          leading: IconButton(
-            icon: Icon(Icons.send_rounded, color: t.accent, size: 19),
-            tooltip: 'کانال تلگرام',
-            onPressed: () => _openTelegram(telegramChannelUrl),
-          ),
-          actions: [
-            IconButton(
-              icon: Icon(Icons.settings_rounded, color: t.accent, size: 21),
-              tooltip: 'تنظیمات',
-              onPressed: _openSettings,
-            ),
-            if (savedUser != null || profiles.isNotEmpty)
-              IconButton(
-                icon: Icon(Icons.people_alt_rounded, color: t.accent, size: 21),
-                tooltip: 'اشتراک‌ها',
-                onPressed: _showProfilesSheet,
-              ),
-            if (savedUser != null)
-              IconButton(
-                icon: isRefreshingServers
-                    ? SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: t.accent),
-                      )
-                    : Icon(Icons.sync_rounded, color: t.accent, size: 21),
-                tooltip: 'بروزرسانی سرورها',
-                onPressed: isRefreshingServers
-                    ? null
-                    : () => _fetchUserData(savedUser!, savedPass ?? '', isManualRefresh: true),
-              ),
-            if (savedUser != null)
-              IconButton(
-                icon: const Icon(Icons.logout_rounded, color: Colors.redAccent, size: 19),
-                tooltip: 'خروج از نشست فعلی',
-                onPressed: () async {
-                  final prefs = await SharedPreferences.getInstance();
-                  // فقط نشست فعال؛ پروفایل‌های ذخیره‌شده می‌مانند
-                  await _clearActiveSession(prefs, stopVpn: true);
-                  if (mounted) {
-                    _userController.clear();
-                    _passController.clear();
-                  }
-                },
-              )
-          ],
         ),
         body: Stack(
           fit: StackFit.expand,
           children: [
             if (isJetTheme) ...[
-              // پس‌زمینه ملایم بدون هاله مات چشم‌گیر
               const DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -7037,13 +8187,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 ),
               ),
             ],
-            isLoading
-                ? Center(child: CircularProgressIndicator(color: t.accent))
-                : (savedUser == null || userData == null)
-                    ? _buildLoginView()
-                    : _buildDashboardView(),
+            _buildMainBody(context),
           ],
         ),
+        bottomNavigationBar: loggedIn ? _buildPhaseABottomBar(context) : null,
       ),
     );
   }
@@ -8042,18 +9189,17 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                     children: [
                       const Expanded(
                         child: Text(
-                          'لاگ اتصال (دیباگ)',
+                          'گزارش فنی و لاگ پشتیبانی',
                           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
                         ),
                       ),
                       TextButton(
                         onPressed: () async {
-                          final lines = _connLogs.take(50).toList();
-                          final text = lines.join('\n');
+                          final text = _buildSupportDiagnosticReport(maxLogLines: 50);
                           // کپی با Clipboard
                           try {
                             await Clipboard.setData(ClipboardData(text: text));
-                            _showToast('۵۰ خط آخر کپی شد');
+                            _showToast('گزارش کامل پشتیبانی کپی شد');
                           } catch (_) {
                             _showToast('کپی ناموفق', isError: true);
                           }
@@ -8066,7 +9212,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                           Navigator.pop(ctx);
                           _showToast('لاگ پاک شد');
                         },
-                        child: const Text('پاک کردن', style: TextStyle(color: Colors.orangeAccent)),
+                        child: const Text('پاک کردن لاگ اتصال', style: TextStyle(color: Colors.orangeAccent)),
                       ),
                     ],
                   ),
@@ -8074,8 +9220,37 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16),
                   child: Text(
-                    'قطع نوتیف، بازیابی، شبکه و وضعیت هسته اینجا ثبت می‌شود. بعداً مخفی می‌شود.',
+                    'گزارش شامل نسخه برنامه، وضعیت اشتراک، اتصال و رویدادهای اخیر است؛ رمز عبور و کانفیگ سرور در آن قرار نمی‌گیرد.',
                     style: TextStyle(color: Colors.white54, fontSize: 11),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: ui.accent.withOpacity(0.07),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: ui.accent.withOpacity(0.22)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('خلاصه اشتراک', style: TextStyle(color: ui.accent, fontWeight: FontWeight.bold, fontSize: 12)),
+                        const SizedBox(height: 6),
+                        Text(
+                          _buildSubscriptionDiagnosticLines().join('\n'),
+                          style: const TextStyle(color: Colors.white70, fontSize: 10.5, height: 1.45),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'نسخه $appVersion (Build $appVersionCode) · ${Platform.operatingSystem} · ${connectionModeSmart ? 'هوشمند' : 'دستی'}',
+                          style: const TextStyle(color: Colors.white38, fontSize: 9.5),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -8326,32 +9501,23 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                       ),
                       ListTile(
                         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                        leading: Icon(
-                          (_hasActiveSubscription() && userData?['is_test_service'] != true)
-                              ? Icons.autorenew_rounded
-                              : Icons.shopping_bag_rounded,
-                          color: const Color(0xFF00E5FF),
+                        leading: const Icon(Icons.shopping_cart_rounded, color: Color(0xFF00E5FF)),
+                        title: const Text(
+                          'خرید و تمدید',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
                         ),
-                        title: Text(
-                          (_hasActiveSubscription() && userData?['is_test_service'] != true)
-                              ? 'تمدید اشتراک'
-                              : 'خرید اشتراک',
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
-                        ),
-                        subtitle: Text(
-                          (_hasActiveSubscription() && userData?['is_test_service'] != true)
-                              ? 'هر زمان خواستی همین سرویس را تمدید کن'
-                              : 'انتخاب بسته و فعال‌سازی فوری',
-                          style: const TextStyle(color: Colors.white54, fontSize: 11),
+                        subtitle: const Text(
+                          'خرید بسته جدید یا تمدید سرویس فعلی',
+                          style: TextStyle(color: Colors.white54, fontSize: 11),
                         ),
                         trailing: const Icon(Icons.chevron_left, color: Colors.white38),
                         onTap: () {
                           Navigator.pop(ctx);
-                          if (_hasActiveSubscription() && userData?['is_test_service'] != true) {
-                            _openRenewPlans();
-                          } else {
-                            _openPurchasePlans();
-                          }
+                          _openShopCenter(
+                            preferRenew: _hasActiveSubscription() &&
+                                userData?['is_test_service'] != true &&
+                                _shouldShowRenewInBot(),
+                          );
                         },
                       ),
                       ListTile(
@@ -8685,10 +9851,11 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     // برای صفحه‌های کوتاه: scaleDown تا اسکرول کمتر شود
     return LayoutBuilder(
       builder: (context, constraints) {
+        final hPad = _idealHPad(context);
         return SingleChildScrollView(
-          padding: EdgeInsets.symmetric(horizontal: 14, vertical: jet ? 2 : 4),
+          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 0),
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            constraints: BoxConstraints(minHeight: constraints.maxHeight, maxWidth: _idealContentMaxWidth(context)),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -8748,13 +9915,11 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               ),
             ],
           ),
-          SizedBox(height: jet ? 6 : 8),
+          SizedBox(height: jet ? 3 : 5),
           _buildSubscriptionOverviewCard(),
-          SizedBox(height: jet ? 5 : 7),
+          SizedBox(height: jet ? 2 : 4),
           _buildConnectionModeSwitch(),
-          SizedBox(height: jet ? 5 : 7),
-          _buildTunnelModeSwitch(),
-          SizedBox(height: jet ? 5 : 7),
+          SizedBox(height: jet ? 2 : 4),
           // Phase 4: کارت سرور مدرن (نام + پینگ + رفرش) — منطق قبلی حفظ شده
           if (!connectionModeSmart)
             Container(
@@ -8853,7 +10018,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 ],
               ),
             ),
-          const SizedBox(height: 6),
+          SizedBox(height: jet ? 8 : 7),
           _buildConnectWithTraffic(),
           const SizedBox(height: 6),
           // وضعیت + IP فشرده زیر دکمه (کارت جدا حذف شد تا خرید بالاتر دیده شود)
@@ -8873,15 +10038,18 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             ),
           ),
           if (connectionModeSmart && _smartStatusLine.isNotEmpty && (isConnecting || isPingingAll || isRefreshingServers || _isRecovering || _deviceNetworkDown || (_userWantsConnected && !_isVpnConnected))) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             Text(
               _smartStatusLine,
               textAlign: TextAlign.center,
               style: TextStyle(color: t.accent, fontSize: 12, fontWeight: FontWeight.w600),
             ),
           ],
-          if (userData != null && !_hasActiveSubscription()) ...[
-            const SizedBox(height: 10),
+          // انتخاب حالت تونل زیر کنترل اصلی اتصال قرار می‌گیرد تا دکمه اتصال در اولویت بصری باشد.
+          _buildTunnelModeSwitch(),
+          SizedBox(height: jet ? 2 : 4),
+          if (userData != null && _showDashboardShopCards() && !_hasActiveSubscription()) ...[
+            const SizedBox(height: 6),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
@@ -8897,7 +10065,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 4),
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF00E5FF),
@@ -8909,7 +10077,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                     child: const Text('خرید اشتراک', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
                   if (userData?['can_claim_test'] == true) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 4),
                     OutlinedButton(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFFFFC107),
@@ -8922,7 +10090,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                     ),
                   ],
                   if (_pendingPayToken != null) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 4),
                     OutlinedButton(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFF00FFA3),
@@ -8948,9 +10116,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             ),
           ],
 
-          // پنل برجسته خرید / تمدید — زیر دکمه اتصال، CTA توپر
-          if (userData != null && _hasActiveSubscription()) ...[
-            const SizedBox(height: 12),
+          // پنل برجسته خرید / تمدید — فقط وقتی نیاز است
+          if (userData != null && _showDashboardShopCards() && _hasActiveSubscription()) ...[
+            const SizedBox(height: 6),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
@@ -9007,7 +10175,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 6),
                   if (userData?['is_test_service'] != true && _shouldShowRenewInBot()) ...[
                     _buildDashboardActionTile(
                       title: 'تمدید داخل برنامه',
@@ -9016,7 +10184,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                       color: const Color(0xFF00C853),
                       onTap: isLoading ? null : _openRenewPlans,
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 4),
                     _buildDashboardActionTile(
                       title: 'خرید اشتراک جدید',
                       subtitle: 'بسته یا نوع دیگر',
@@ -9047,7 +10215,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             ),
           ],
 
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           Text(
             'JET VPN • $appVersion',
             style: const TextStyle(fontSize: 10.5, color: Colors.white24),
@@ -9072,10 +10240,33 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       );
     }
     final bc = borderColor ?? t.accent;
+    // گلس‌مورفیسم تیره: نیمه‌شفاف + لبه نئون آبی/بنفش + هاله
     return BoxDecoration(
-      color: t.card,
       borderRadius: BorderRadius.circular(radius),
-      border: Border.all(color: bc.withOpacity(0.45), width: 1.15),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Colors.white.withOpacity(0.10),
+          const Color(0xFF121A32).withOpacity(0.72),
+          const Color(0xFF0B1020).withOpacity(0.88),
+        ],
+        stops: const [0.0, 0.45, 1.0],
+      ),
+      border: Border.all(color: bc.withOpacity(0.55), width: 1.2),
+      boxShadow: [
+        BoxShadow(
+          color: bc.withOpacity(0.22),
+          blurRadius: 18,
+          spreadRadius: 0.5,
+          offset: const Offset(0, 6),
+        ),
+        BoxShadow(
+          color: const Color(0xFF8B5CF6).withOpacity(0.10),
+          blurRadius: 24,
+          offset: const Offset(0, 10),
+        ),
+      ],
     );
   }
 

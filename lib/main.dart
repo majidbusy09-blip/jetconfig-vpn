@@ -7948,19 +7948,6 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           }
         }
       }
-      if (featured.isEmpty) {
-        for (final g in groupsOut) {
-          for (final p in (g['plans'] as List).take(2)) {
-            if (p is Map) {
-              final m = Map<String, dynamic>.from(p);
-              m['_group'] = '${g['title']}';
-              featured.add(m);
-            }
-          }
-          if (featured.length >= 3) break;
-        }
-      }
-
       if (mounted) {
         setState(() {
           _shopGroups = groupsOut;

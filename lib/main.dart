@@ -24,8 +24,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.8';
-const int appVersionCode = 308;
+const String appVersion = 'v2.6.10';
+const int appVersionCode = 310;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -528,6 +528,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   /// تب اصلی انتخاب‌شده در نوار پایین
   int _mainTabIndex = 0;
   List<Map<String, dynamic>> _shopFeaturedPlans = [];
+  List<Map<String, dynamic>> _shopGroups = []; // {title, cat, plans: [...]}
+  String _shopSelectedCat = 'all';
   Map<String, String>? _shopBanner;
   bool _shopPlansLoading = false;
   bool _shopPlansLoaded = false;
@@ -4495,6 +4497,41 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       _showToast('ابتدا وارد حساب شوید');
       return;
     }
+    if (!mounted) return;
+    final go = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        final t = ui;
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            backgroundColor: t.sheet,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: const Text('تمدید اشتراک فعلی', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            content: const Text(
+              'شما در حال تمدید همان اشتراک فعال خود هستید.\n\n'
+              'بسته انتخابی روی سرویس فعلی اعمال می‌شود و طبق قوانین سرور، حجم/زمان باقی‌مانده حفظ می‌گردد.\n\n'
+              'اگر نوع سرویس دیگری می‌خواهید، از «خرید اشتراک جدید» استفاده کنید.',
+              style: TextStyle(color: Colors.white70, height: 1.45, fontSize: 13.5),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('انصراف', style: TextStyle(color: Colors.grey)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00C853), foregroundColor: Colors.black),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('ادامه تمدید', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (go != true) return;
+
     if (mounted) setState(() => isLoading = true);
     try {
       final res = await http
@@ -4537,12 +4574,14 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                   height: MediaQuery.of(ctx).size.height * 0.55,
                   child: Column(
                     children: [
-                      const Text('تمدید اشتراک', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+                      const Text('تمدید اشتراک فعلی — انتخاب بسته', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15.5)),
                       const SizedBox(height: 6),
                       Text(
-                        hint.isNotEmpty ? hint : 'فقط بسته‌های هم‌نوع با اشتراک فعلی',
+                        hint.isNotEmpty
+                            ? hint
+                            : 'فقط بسته‌های هم‌نوع با اشتراک فعلی نمایش داده می‌شوند.\nانتخاب شما روی همان سرویس فعلی اعمال می‌شود.',
                         textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white54, fontSize: 12),
+                        style: const TextStyle(color: Colors.white54, fontSize: 12, height: 1.35),
                       ),
                       const SizedBox(height: 12),
                       Expanded(
@@ -5117,13 +5156,14 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                       ),
                       const SizedBox(height: 12),
                       const Text(
-                        'انتخاب پلن',
+                        'خرید اشتراک جدید',
                         style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
                       ),
                       const SizedBox(height: 6),
                       const Text(
-                        'پس از انتخاب، صفحه پرداخت امن باز می‌شود',
-                        style: TextStyle(color: Colors.white54, fontSize: 12),
+                        'این مسیر برای خرید سرویس جدید است (نه تمدید).\nپس از انتخاب، فاکتور و پرداخت امن باز می‌شود.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white54, fontSize: 12, height: 1.35),
                       ),
                       const SizedBox(height: 12),
                       Expanded(
@@ -5244,6 +5284,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       final discNote = '${data['discount_note'] ?? ''}';
       final addNote = '${data['additional_note'] ?? ''}';
       final isAdd = data['is_additional_service'] == true;
+      final isRenew = actionType == 'renew';
       if (!mounted) return;
       await showDialog<void>(
         context: context,
@@ -5253,12 +5294,16 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             child: AlertDialog(
               backgroundColor: const Color(0xFF131B2E),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              title: const Text('فاکتور آماده است', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              title: Text(isRenew ? 'تأیید تمدید اشتراک' : (isAdd ? 'سرویس اضافه' : 'فاکتور خرید آماده است'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
               content: Text(
-                'مبلغ قابل پرداخت: $price تومان\n'
-                '${discNote.isNotEmpty ? "$discNote\n\n" : "\n"}'
-                'در صفحه بعد کارت و مبلغ نمایش داده می‌شود.\n'
-                'مبلغ را دقیق واریز کنید تا پرداخت به‌صورت خودکار تأیید شود.',
+                (isRenew
+                        ? 'این فاکتور برای تمدید اشتراک فعلی شماست.\nحجم/زمان باقی‌مانده طبق قوانین سرور حفظ می‌شود.\n\n'
+                        : '') +
+                    'مبلغ قابل پرداخت: $price تومان\n'
+                    '${discNote.isNotEmpty ? "$discNote\n\n" : "\n"}'
+                    '${addNote.isNotEmpty ? "$addNote\n\n" : ""}'
+                    'در صفحه بعد کارت و مبلغ نمایش داده می‌شود.\n'
+                    'مبلغ را دقیق واریز کنید تا پرداخت به‌صورت خودکار تأیید شود.',
                 style: const TextStyle(color: Colors.white70, height: 1.45, fontSize: 13.5),
               ),
               actions: [
@@ -5299,7 +5344,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                       _showToast('لینک پرداخت ساخته نشد', isError: true);
                     }
                   },
-                  child: const Text('رفتن به پرداخت'),
+                  child: Text(isRenew ? 'تأیید و پرداخت تمدید' : 'رفتن به پرداخت'),
                 ),
               ],
             ),
@@ -7754,14 +7799,77 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     if (mounted) setState(() {});
   }
 
+  /// فقط فیلدهای واقعی سرور — بدون داده ساختگی
+  String _planBadgeFromServer(Map p) {
+    for (final k in ['badge', 'tag', 'label', 'ribbon']) {
+      final v = '${p[k] ?? ''}'.trim();
+      if (v.isNotEmpty) return v;
+    }
+    if (p['is_popular'] == true || p['popular'] == true) return 'پرفروش';
+    if (p['is_featured'] == true || p['featured'] == true) return 'پیشنهادی';
+    if (p['is_economy'] == true || p['economy'] == true) return 'اقتصادی';
+    return '';
+  }
+
+  int? _planPriceInt(Map p) {
+    final raw = p['price'];
+    if (raw is num) return raw.toInt();
+    return int.tryParse('${raw ?? ''}'.replaceAll(RegExp(r'[^0-9]'), ''));
+  }
+
+  int? _planOldPriceInt(Map p) {
+    for (final k in ['price_old', 'original_price', 'price_before', 'old_price', 'list_price']) {
+      final raw = p[k];
+      if (raw == null) continue;
+      if (raw is num) return raw.toInt();
+      final v = int.tryParse('$raw'.replaceAll(RegExp(r'[^0-9]'), ''));
+      if (v != null && v > 0) return v;
+    }
+    return null;
+  }
+
+  String _planVolText(Map p) {
+    final vol = p['vol'] ?? p['volume_gb'];
+    if (vol is num) {
+      if (vol <= 0) return '∞';
+      if (vol == vol.roundToDouble()) return '${vol.toInt()} گیگ';
+      return '$vol گیگ';
+    }
+    final s = '${vol ?? ''}'.trim();
+    return s.isEmpty ? '—' : s;
+  }
+
+  String _planDaysText(Map p) {
+    final days = p['days'];
+    final d = days is num ? days.toInt() : int.tryParse('${days ?? ''}');
+    if (d == null) return '';
+    if (d <= 0) return 'بدون انقضا';
+    return '$d روز';
+  }
+
+  String _planDescFromServer(Map p) {
+    for (final k in ['description', 'desc', 'note', 'subtitle', 'feature', 'features']) {
+      final v = '${p[k] ?? ''}'.trim();
+      if (v.isNotEmpty) return v;
+    }
+    return '';
+  }
+
+  /// موقعیت/سرور فقط اگر سرور واقعاً فرستاده باشد
+  String _planLocationFromServer(Map p) {
+    for (final k in ['location', 'loc', 'region', 'country', 'server', 'server_name', 'city']) {
+      final v = '${p[k] ?? ''}'.trim();
+      if (v.isNotEmpty && v.toLowerCase() != 'null') return v;
+    }
+    return '';
+  }
+
   Future<void> _ensureShopData() async {
     if (_shopPlansLoaded || _shopPlansLoading) return;
     _shopPlansLoading = true;
     try {
       try {
-        final br = await http
-            .get(Uri.parse(appBannersUrl))
-            .timeout(const Duration(seconds: 6));
+        final br = await http.get(Uri.parse(appBannersUrl)).timeout(const Duration(seconds: 6));
         if (br.statusCode == 200) {
           final j = json.decode(br.body);
           final list = (j is Map ? j['banners'] : null);
@@ -7773,6 +7881,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                   'emoji': '${pick['emoji'] ?? '✨'}',
                   'title': '${pick['title'] ?? ''}',
                   'body': '${pick['body'] ?? ''}',
+                  'plan_key': '${pick['plan_key'] ?? ''}',
+                  'cat': '${pick['cat'] ?? ''}',
                 });
               }
             }
@@ -7797,79 +7907,73 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           .timeout(const Duration(seconds: 12));
       final data = json.decode(res.body);
       if (data is! Map || data['ok'] != true) return;
+
+      final groupsOut = <Map<String, dynamic>>[];
       final groups = (data['groups'] as List?) ?? const [];
-      final flat = <Map<String, dynamic>>[];
       for (final g in groups) {
         if (g is! Map) continue;
-        final plans = (g['plans'] as List?) ?? const [];
-        for (final p in plans) {
-          if (p is Map) {
+        final plans = <Map<String, dynamic>>[];
+        for (final p in ((g['plans'] as List?) ?? const [])) {
+          if (p is Map) plans.add(Map<String, dynamic>.from(p));
+        }
+        if (plans.isEmpty) continue;
+        groupsOut.add({
+          'title': '${g['title'] ?? g['cat'] ?? 'پلن‌ها'}',
+          'cat': '${g['cat'] ?? g['title'] ?? ''}',
+          'plans': plans,
+        });
+      }
+      // flat fallback
+      if (groupsOut.isEmpty) {
+        final flat = (data['plans'] as List?) ?? const [];
+        final plans = <Map<String, dynamic>>[];
+        for (final p in flat) {
+          if (p is Map) plans.add(Map<String, dynamic>.from(p));
+        }
+        if (plans.isNotEmpty) {
+          groupsOut.add({'title': 'پلن‌ها', 'cat': 'all', 'plans': plans});
+        }
+      }
+
+      // featured: فقط اگر سرور badge/featured داده؛ وگرنه ۲–۳ پلن اول
+      final featured = <Map<String, dynamic>>[];
+      for (final g in groupsOut) {
+        for (final p in (g['plans'] as List)) {
+          if (p is! Map) continue;
+          final b = _planBadgeFromServer(p);
+          if (b.isNotEmpty) {
             final m = Map<String, dynamic>.from(p);
-            m['_group'] = '${g['title'] ?? g['cat'] ?? ''}';
-            flat.add(m);
+            m['_group'] = '${g['title']}';
+            featured.add(m);
           }
         }
       }
-      final plansFlat = (data['plans'] as List?) ?? const [];
-      for (final p in plansFlat) {
-        if (p is Map) flat.add(Map<String, dynamic>.from(p));
-      }
-
-      Map<String, dynamic>? pick50;
-      Map<String, dynamic>? pick20;
-      Map<String, dynamic>? fallbackMonth;
-      Map<String, dynamic>? fallbackVol;
-      Map<String, dynamic>? fallbackUnlim;
-
-      for (final p in flat) {
-        final title = '${p['title'] ?? p['name'] ?? ''}'.toLowerCase();
-        final cat = '${p['cat'] ?? p['_group'] ?? ''}'.toLowerCase();
-        final vol = (p['vol'] is num)
-            ? (p['vol'] as num).toDouble()
-            : double.tryParse('${p['vol'] ?? p['volume_gb'] ?? ''}') ?? -1;
-        final days = int.tryParse('${p['days'] ?? ''}') ?? 0;
-        final isUnlim = vol <= 0 || title.contains('نامحدود') || cat.contains('vip') || cat.contains('unlim');
-        final isVol = !isUnlim && vol > 0;
-        if (pick50 == null && vol >= 45 && vol <= 55 && days >= 30 && days <= 60) {
-          pick50 = p;
-        }
-        if (pick20 == null && vol >= 18 && vol <= 22 && (days <= 0 || days >= 900 || title.contains('بدون'))) {
-          pick20 = p;
-        }
-        if (isUnlim && fallbackUnlim == null) {
-          fallbackUnlim = p;
-        } else if (isVol && fallbackVol == null) {
-          fallbackVol = p;
-        } else if (!isUnlim && !isVol && fallbackMonth == null) {
-          fallbackMonth = p;
-        }
-      }
-
-      final picked = <Map<String, dynamic>>[];
-      if (pick50 != null) picked.add(pick50);
-      if (pick20 != null) picked.add(pick20);
-      if (picked.length < 2 && fallbackUnlim != null && !picked.contains(fallbackUnlim)) {
-        picked.add(fallbackUnlim);
-      }
-      if (picked.length < 2 && fallbackVol != null && !picked.contains(fallbackVol)) {
-        picked.add(fallbackVol);
-      }
-      if (picked.length < 2 && fallbackMonth != null && !picked.contains(fallbackMonth)) {
-        picked.add(fallbackMonth);
-      }
-      if (picked.isEmpty) {
-        for (final p in flat.take(3)) {
-          picked.add(p);
+      if (featured.isEmpty) {
+        for (final g in groupsOut) {
+          for (final p in (g['plans'] as List).take(2)) {
+            if (p is Map) {
+              final m = Map<String, dynamic>.from(p);
+              m['_group'] = '${g['title']}';
+              featured.add(m);
+            }
+          }
+          if (featured.length >= 3) break;
         }
       }
 
       if (mounted) {
         setState(() {
-          _shopFeaturedPlans = picked;
+          _shopGroups = groupsOut;
+          _shopFeaturedPlans = featured.take(4).toList();
           _shopPlansLoaded = true;
+          if (_shopSelectedCat != 'all' &&
+              !groupsOut.any((g) => '${g['cat']}' == _shopSelectedCat || '${g['title']}' == _shopSelectedCat)) {
+            _shopSelectedCat = 'all';
+          }
         });
       } else {
-        _shopFeaturedPlans = picked;
+        _shopGroups = groupsOut;
+        _shopFeaturedPlans = featured.take(4).toList();
         _shopPlansLoaded = true;
       }
     } catch (_) {
@@ -7897,8 +8001,162 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       _showToast('سرویس تست تمدید نمی‌شود؛ لطفاً خرید اشتراک جدید انجام دهید', isError: true);
       return;
     }
-    _showToast('تمدید روی همین اشتراک فعلی اعمال می‌شود. اگر نوع پلن دیگری می‌خواهید، اول اشتراک را عوض کنید یا خرید جدید بزنید.');
     await _openRenewPlans();
+  }
+
+  Widget _buildShopPlanCard(Map p, {required bool renewMode}) {
+    final t = ui;
+    final title = '${p['title'] ?? p['name'] ?? 'پلن'}';
+    final price = _planPriceInt(p);
+    final oldP = _planOldPriceInt(p);
+    final priceTxt = price != null
+        ? '${price.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]},')} تومان'
+        : '${p['price_fmt'] ?? p['price'] ?? ''}';
+    final volTxt = _planVolText(p);
+    final dayTxt = _planDaysText(p);
+    final badge = _planBadgeFromServer(p);
+    final desc = _planDescFromServer(p);
+    final loc = _planLocationFromServer(p);
+    final key = '${p['plan_key'] ?? p['key'] ?? ''}';
+    int? discPct;
+    if (oldP != null && price != null && oldP > price && oldP > 0) {
+      discPct = (((oldP - price) / oldP) * 100).round();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: isLoading
+              ? null
+              : () {
+                  if (key.isEmpty) return;
+                  _createInvoiceAndPay(key, actionType: renewMode ? 'renew' : 'new');
+                },
+          child: Ink(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              gradient: LinearGradient(
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
+                colors: [
+                  t.card,
+                  (renewMode ? const Color(0xFF00C853) : t.accent).withOpacity(0.08),
+                ],
+              ),
+              border: Border.all(
+                color: (renewMode ? const Color(0xFF00C853) : t.accent).withOpacity(0.35),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(title,
+                            style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 14)),
+                      ),
+                      if (badge.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: (renewMode ? const Color(0xFF00C853) : t.accent).withOpacity(0.18),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(badge,
+                              style: TextStyle(
+                                  color: renewMode ? const Color(0xFF00C853) : t.accent,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold)),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      _shopMetaChip(Icons.sd_storage_rounded, volTxt, t),
+                      if (dayTxt.isNotEmpty) _shopMetaChip(Icons.schedule_rounded, dayTxt, t),
+                      if (loc.isNotEmpty) _shopMetaChip(Icons.public_rounded, loc, t),
+                    ],
+                  ),
+                  if (desc.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(desc, maxLines: 2, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.3)),
+                  ],
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (oldP != null && discPct != null && discPct > 0)
+                              Text(
+                                '${oldP.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]},')} تومان',
+                                style: TextStyle(
+                                  color: t.muted,
+                                  fontSize: 11,
+                                  decoration: TextDecoration.lineThrough,
+                                ),
+                              ),
+                            Text(priceTxt,
+                                style: TextStyle(
+                                  color: renewMode ? const Color(0xFF00C853) : t.success,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 15,
+                                )),
+                            if (discPct != null && discPct > 0)
+                              Text('$discPct٪ تخفیف',
+                                  style: const TextStyle(color: Color(0xFFFFC107), fontSize: 11, fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: renewMode ? const Color(0xFF00C853) : t.accent,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          renewMode ? 'تمدید این بسته' : 'خرید این پلن',
+                          style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w900, fontSize: 12.5),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _shopMetaChip(IconData icon, String text, JetUiTheme t) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.05),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: t.accent),
+          const SizedBox(width: 4),
+          Text(text, style: TextStyle(color: t.text, fontSize: 11.5, fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
   }
 
   Widget _buildShopTab(BuildContext context) {
@@ -7906,11 +8164,29 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     final pad = _idealHPad(context);
     final canShop = savedUser != null && savedPass != null;
     final hasActive = canShop && _hasActiveSubscription();
+    final needRenew = hasActive && userData?['is_test_service'] != true && _shouldShowRenewInBot();
     final canTest = canShop && userData?['can_claim_test'] == true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _ensureShopData();
     });
     final banner = _shopBanner;
+
+    // پلن‌های فیلترشده بر اساس دسته انتخابی
+    final visiblePlans = <Map<String, dynamic>>[];
+    for (final g in _shopGroups) {
+      final cat = '${g['cat'] ?? ''}';
+      final title = '${g['title'] ?? ''}';
+      if (_shopSelectedCat != 'all' && cat != _shopSelectedCat && title != _shopSelectedCat) {
+        continue;
+      }
+      for (final p in ((g['plans'] as List?) ?? const [])) {
+        if (p is Map) {
+          final m = Map<String, dynamic>.from(p);
+          m['_group'] = title;
+          visiblePlans.add(m);
+        }
+      }
+    }
 
     return SafeArea(
       child: Align(
@@ -7924,17 +8200,74 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                   style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w900)),
               const SizedBox(height: 4),
               Text(
-                'پلن پیشنهادی، تمدید سریع و خرید امن',
+                'پلن‌ها مستقیم از سرور · خرید و تمدید شفاف',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: t.muted, fontSize: 12, height: 1.35),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
+
+              // تمدید برجسته وقتی رو به اتمام
+              if (needRenew) ...[
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: isLoading ? null : _shopRenewTap,
+                    child: Ink(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF00C853), Color(0xFF00BFA5)],
+                        ),
+                        boxShadow: [
+                          BoxShadow(color: const Color(0xFF00C853).withOpacity(0.35), blurRadius: 14, offset: const Offset(0, 5)),
+                        ],
+                      ),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                        child: Row(
+                          children: [
+                            Icon(Icons.autorenew_rounded, color: Colors.white, size: 28),
+                            SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('تمدید اشتراک فعلی',
+                                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15.5)),
+                                  SizedBox(height: 3),
+                                  Text('حجم یا زمان رو به اتمام است — همین سرویس را تمدید کنید',
+                                      style: TextStyle(color: Colors.white70, fontSize: 11.5)),
+                                ],
+                              ),
+                            ),
+                            Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white70, size: 16),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+
               if (banner != null) ...[
                 Material(
                   color: Colors.transparent,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(18),
-                    onTap: _cycleShopBanner,
+                    onTap: () {
+                      final pk = banner['plan_key'] ?? '';
+                      final cat = banner['cat'] ?? '';
+                      if (pk.isNotEmpty) {
+                        _createInvoiceAndPay(pk, actionType: 'new');
+                      } else if (cat.isNotEmpty) {
+                        setState(() => _shopSelectedCat = cat);
+                      } else {
+                        _cycleShopBanner();
+                      }
+                    },
+                    onLongPress: _cycleShopBanner, // نگه داشتن = بنر بعدی
                     child: Ink(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(18),
@@ -7967,7 +8300,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                   Text(banner['body'] ?? '',
                                       style: const TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.35)),
                                   const SizedBox(height: 4),
-                                  const Text('برای بنر بعدی لمس کنید', style: TextStyle(color: Colors.white54, fontSize: 10)),
+                                  const Text('لمس: اقدام · نگه‌داشتن: بنر بعدی',
+                                      style: TextStyle(color: Colors.white54, fontSize: 10)),
                                 ],
                               ),
                             ),
@@ -7979,89 +8313,54 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 ),
                 const SizedBox(height: 14),
               ],
-              if (_shopPlansLoading && _shopFeaturedPlans.isEmpty)
+
+              // دسته‌بندی از سرور
+              if (_shopGroups.length > 1) ...[
+                SizedBox(
+                  height: 38,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      _shopCatChip('all', 'همه', t),
+                      ..._shopGroups.map((g) {
+                        final id = '${g['cat'] ?? g['title']}';
+                        final label = '${g['title'] ?? id}';
+                        return _shopCatChip(id, label, t);
+                      }),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+
+              if (_shopPlansLoading && !_shopPlansLoaded)
                 const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
+                  padding: EdgeInsets.symmetric(vertical: 28),
                   child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
                 )
-              else if (_shopFeaturedPlans.isNotEmpty) ...[
-                Text('پیشنهادهای ویژه',
-                    style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 13.5)),
+              else if (visiblePlans.isEmpty && _shopPlansLoaded)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Text('پلنی از سرور دریافت نشد',
+                      textAlign: TextAlign.center, style: TextStyle(color: t.muted)),
+                )
+              else ...[
+                if (_shopSelectedCat == 'all' && _shopFeaturedPlans.isNotEmpty) ...[
+                  Text('پیشنهادها', style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 13.5)),
+                  const SizedBox(height: 8),
+                  ..._shopFeaturedPlans.map((p) => _buildShopPlanCard(p, renewMode: false)),
+                  const SizedBox(height: 6),
+                ],
+                Text(
+                  _shopSelectedCat == 'all' ? 'همه پلن‌ها' : 'پلن‌های این دسته',
+                  style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 13.5),
+                ),
                 const SizedBox(height: 8),
-                ..._shopFeaturedPlans.map((p) {
-                  final title = '${p['title'] ?? p['name'] ?? 'پلن'}';
-                  final price = p['price'];
-                  final priceTxt = price is num
-                      ? '${price.toInt().toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]},')} تومان'
-                      : '${price ?? ''}';
-                  final vol = p['vol'] ?? p['volume_gb'];
-                  final days = p['days'];
-                  final volTxt = (vol is num && vol <= 0) ? '∞ حجم' : (vol != null ? '$vol گیگ' : '');
-                  final dayNum = int.tryParse('${days ?? ''}');
-                  final dayTxt = (dayNum != null && dayNum > 0)
-                      ? '$dayNum روز'
-                      : ((dayNum != null && dayNum <= 0) ? 'بدون انقضا' : '');
-                  final meta = [volTxt, dayTxt].where((e) => e.toString().trim().isNotEmpty).join(' · ');
-                  final group = '${p['_group'] ?? p['cat'] ?? ''}';
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(16),
-                        onTap: isLoading ? null : () => _buyFeaturedPlan(p),
-                        child: Ink(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            gradient: LinearGradient(
-                              colors: [
-                                t.card,
-                                t.accent.withOpacity(0.10),
-                              ],
-                            ),
-                            border: Border.all(color: t.accent.withOpacity(0.35)),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 42,
-                                  height: 42,
-                                  decoration: BoxDecoration(
-                                    color: t.accent.withOpacity(0.15),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Icon(Icons.workspace_premium_rounded, color: t.accent, size: 22),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(title,
-                                          style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 13.5)),
-                                      if (meta.isNotEmpty || group.isNotEmpty)
-                                        Text(
-                                          [if (group.isNotEmpty) group, if (meta.isNotEmpty) meta].join(' · '),
-                                          style: TextStyle(color: t.muted, fontSize: 11),
-                                        ),
-                                      Text(priceTxt,
-                                          style: TextStyle(color: t.success, fontWeight: FontWeight.bold, fontSize: 12.5)),
-                                    ],
-                                  ),
-                                ),
-                                Icon(Icons.arrow_back_ios_new_rounded, size: 14, color: t.muted),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }),
+                ...visiblePlans.map((p) => _buildShopPlanCard(p, renewMode: false)),
               ],
+
               const SizedBox(height: 8),
+              // خرید کامل از شیت قدیمی (گروه‌بندی سرور)
               Material(
                 color: Colors.transparent,
                 child: InkWell(
@@ -8093,10 +8392,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text('همه پلن‌ها و خرید',
+                                Text('خرید اشتراک جدید',
                                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
                                 SizedBox(height: 3),
-                                Text('مشاهده کامل بسته‌ها و فعال‌سازی فوری',
+                                Text('مشاهده دسته‌بندی کامل و فعال‌سازی',
                                     style: TextStyle(color: Colors.white70, fontSize: 12)),
                               ],
                             ),
@@ -8108,15 +8407,21 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
-              if (canShop && hasActive && userData?['is_test_service'] != true)
+
+              // تمدید همیشه در دسترس (کم‌رنگ‌تر اگر needRenew بالا بوده)
+              if (canShop && hasActive && userData?['is_test_service'] != true) ...[
+                const SizedBox(height: 12),
                 _buildDashboardActionTile(
                   title: 'تمدید اشتراک فعلی',
-                  subtitle: 'تمدید روی همین سرویس اعمال می‌شود',
+                  subtitle: needRenew
+                      ? 'سرویس رو به اتمام — تمدید روی همین اشتراک'
+                      : 'تمدید روی سرویس فعلی · جدا از خرید جدید',
                   icon: Icons.autorenew_rounded,
                   color: const Color(0xFF00C853),
                   onTap: isLoading ? null : _shopRenewTap,
                 ),
+              ],
+
               if (canTest) ...[
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
@@ -8134,6 +8439,20 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _shopCatChip(String id, String label, JetUiTheme t) {
+    final sel = _shopSelectedCat == id;
+    return Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: ChoiceChip(
+        label: Text(label, style: TextStyle(fontSize: 12, color: sel ? Colors.black : t.text)),
+        selected: sel,
+        selectedColor: t.accent,
+        backgroundColor: t.card,
+        onSelected: (_) => setState(() => _shopSelectedCat = id),
       ),
     );
   }

@@ -18,7 +18,7 @@
 - PR #51 head `42c208398ef0b044ba54c17ca183957022eb0288`: Task Orchestrator Tests #45325193322, Project Memory Audit #45325193253, Agent PR Lease and Scope Guard #45325195790, and Non-production PR Validation #45325193266 all completed successfully; PR #51 merged as `1438d0a047523a22fee26e72ae12cf34cebbb95e`.
 - Non-production PR Validation #45320041553 remained pending at merge. PR #49 changed only developer tooling and documentation; application source and version were unchanged.
 - App source/version: `lib/main.dart` blob `ddb0cd0ba3df6122144742cc903f188cbb5b66a8`; `2.5.3+292`.
-- Source metrics: 11,155 lines / 453,554 UTF-8 bytes / 431,443 Unicode code points.
+- Source metrics: 11,154 lines / 453,554 UTF-8 bytes / 431,443 Unicode code points.
 
 ## Current collaborator capabilities
 

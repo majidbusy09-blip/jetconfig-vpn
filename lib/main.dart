@@ -24,8 +24,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.10';
-const int appVersionCode = 310;
+const String appVersion = 'v2.6.11';
+const int appVersionCode = 311;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -530,6 +530,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   List<Map<String, dynamic>> _shopFeaturedPlans = [];
   List<Map<String, dynamic>> _shopGroups = []; // {title, cat, plans: [...]}
   String _shopSelectedCat = 'all';
+  String? _shopOpenCat; // دسته باز در حالت آکاردئون (null = همه بسته)
   Map<String, String>? _shopBanner;
   bool _shopPlansLoading = false;
   bool _shopPlansLoaded = false;
@@ -7920,6 +7921,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         groupsOut.add({
           'title': '${g['title'] ?? g['cat'] ?? 'پلن‌ها'}',
           'cat': '${g['cat'] ?? g['title'] ?? ''}',
+          'description': '${g['description'] ?? g['desc'] ?? ''}',
+          'emoji': '${g['emoji'] ?? '📦'}',
           'plans': plans,
         });
       }
@@ -7935,19 +7938,33 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         }
       }
 
-      // featured: فقط اگر سرور badge/featured داده؛ وگرنه ۲–۳ پلن اول
+      // featured: اول از لیست صریح سرور (وب‌پنل)، بعد badge/is_featured
       final featured = <Map<String, dynamic>>[];
-      for (final g in groupsOut) {
-        for (final p in (g['plans'] as List)) {
-          if (p is! Map) continue;
-          final b = _planBadgeFromServer(p);
-          if (b.isNotEmpty) {
-            final m = Map<String, dynamic>.from(p);
-            m['_group'] = '${g['title']}';
-            featured.add(m);
+      final serverFeatured = (data['featured'] as List?) ?? const [];
+      if (serverFeatured.isNotEmpty) {
+        for (final raw in serverFeatured) {
+          if (raw is! Map) continue;
+          final m = Map<String, dynamic>.from(raw);
+          if ('${m['plan_key'] ?? ''}'.trim().isEmpty) continue;
+          featured.add(m);
+        }
+      }
+      if (featured.isEmpty) {
+        for (final g in groupsOut) {
+          for (final p in (g['plans'] as List)) {
+            if (p is! Map) continue;
+            final b = _planBadgeFromServer(p);
+            final isF = p['is_featured'] == true || p['featured'] == true;
+            if (b.isNotEmpty || isF) {
+              final m = Map<String, dynamic>.from(p);
+              m['_group'] = '${g['title']}';
+              featured.add(m);
+            }
           }
         }
       }
+      // اگر وب‌پنل هیچ پیشنهادی نگذاشته: لیست پیشنهاد خالی بماند (شلوغ نشود)
+
       if (mounted) {
         setState(() {
           _shopGroups = groupsOut;
@@ -8158,23 +8175,6 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     });
     final banner = _shopBanner;
 
-    // پلن‌های فیلترشده بر اساس دسته انتخابی
-    final visiblePlans = <Map<String, dynamic>>[];
-    for (final g in _shopGroups) {
-      final cat = '${g['cat'] ?? ''}';
-      final title = '${g['title'] ?? ''}';
-      if (_shopSelectedCat != 'all' && cat != _shopSelectedCat && title != _shopSelectedCat) {
-        continue;
-      }
-      for (final p in ((g['plans'] as List?) ?? const [])) {
-        if (p is Map) {
-          final m = Map<String, dynamic>.from(p);
-          m['_group'] = title;
-          visiblePlans.add(m);
-        }
-      }
-    }
-
     return SafeArea(
       child: Align(
         alignment: Alignment.topCenter,
@@ -8187,13 +8187,12 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                   style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w900)),
               const SizedBox(height: 4),
               Text(
-                'پلن‌ها مستقیم از سرور · خرید و تمدید شفاف',
+                'پیشنهادها · دسته‌ها · خرید و تمدید شفاف',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: t.muted, fontSize: 12, height: 1.35),
               ),
               const SizedBox(height: 12),
 
-              // تمدید برجسته وقتی رو به اتمام
               if (needRenew) ...[
                 Material(
                   color: Colors.transparent,
@@ -8249,12 +8248,14 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                       if (pk.isNotEmpty) {
                         _createInvoiceAndPay(pk, actionType: 'new');
                       } else if (cat.isNotEmpty) {
-                        setState(() => _shopSelectedCat = cat);
+                        setState(() {
+                          _shopOpenCat = cat;
+                        });
                       } else {
                         _cycleShopBanner();
                       }
                     },
-                    onLongPress: _cycleShopBanner, // نگه داشتن = بنر بعدی
+                    onLongPress: _cycleShopBanner,
                     child: Ink(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(18),
@@ -8301,53 +8302,150 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 const SizedBox(height: 14),
               ],
 
-              // دسته‌بندی از سرور
-              if (_shopGroups.length > 1) ...[
-                SizedBox(
-                  height: 38,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: [
-                      _shopCatChip('all', 'همه', t),
-                      ..._shopGroups.map((g) {
-                        final id = '${g['cat'] ?? g['title']}';
-                        final label = '${g['title'] ?? id}';
-                        return _shopCatChip(id, label, t);
-                      }),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-
               if (_shopPlansLoading && !_shopPlansLoaded)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 28),
                   child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
                 )
-              else if (visiblePlans.isEmpty && _shopPlansLoaded)
+              else if (_shopGroups.isEmpty && _shopPlansLoaded)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 20),
                   child: Text('پلنی از سرور دریافت نشد',
                       textAlign: TextAlign.center, style: TextStyle(color: t.muted)),
                 )
               else ...[
-                if (_shopSelectedCat == 'all' && _shopFeaturedPlans.isNotEmpty) ...[
+                // پیشنهادهای انتخاب‌شده از وب‌پنل
+                if (_shopFeaturedPlans.isNotEmpty) ...[
                   Text('پیشنهادها', style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 13.5)),
                   const SizedBox(height: 8),
                   ..._shopFeaturedPlans.map((p) => _buildShopPlanCard(p, renewMode: false)),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 10),
                 ],
-                Text(
-                  _shopSelectedCat == 'all' ? 'همه پلن‌ها' : 'پلن‌های این دسته',
-                  style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 13.5),
-                ),
-                const SizedBox(height: 8),
-                ...visiblePlans.map((p) => _buildShopPlanCard(p, renewMode: false)),
+
+                Text('دسته‌بندی پلن‌ها', style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 13.5)),
+                const SizedBox(height: 4),
+                Text('روی هر دسته بزنید تا پلن‌ها باز شوند — فقط یک دسته همزمان باز است',
+                    style: TextStyle(color: t.muted, fontSize: 11.5)),
+                const SizedBox(height: 10),
+
+                // آکاردئون دسته‌ها
+                ..._shopGroups.map((g) {
+                  final catId = '${g['cat'] ?? g['title']}';
+                  final title = '${g['title'] ?? catId}';
+                  final emoji = '${g['emoji'] ?? '📦'}';
+                  final desc = '${g['description'] ?? ''}'.trim();
+                  final plans = ((g['plans'] as List?) ?? const [])
+                      .whereType<Map>()
+                      .map((e) => Map<String, dynamic>.from(e))
+                      .toList();
+                  final open = _shopOpenCat == catId;
+                  final count = plans.length;
+                  // خلاصه ویژگی دسته از روی پلن‌ها
+                  String summary = desc;
+                  if (summary.isEmpty && plans.isNotEmpty) {
+                    final vols = <String>{};
+                    final days = <String>{};
+                    for (final p in plans.take(6)) {
+                      final v = _planVolText(p);
+                      final d = _planDaysText(p);
+                      if (v.isNotEmpty && v != '—') vols.add(v);
+                      if (d.isNotEmpty) days.add(d);
+                    }
+                    final bits = <String>[];
+                    if (vols.isNotEmpty) bits.add(vols.take(3).join('، '));
+                    if (days.isNotEmpty) bits.add(days.take(3).join('، '));
+                    summary = bits.isEmpty ? '$count پلن در این دسته' : bits.join(' · ');
+                  }
+                  if (summary.isEmpty) summary = '$count پلن';
+
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: Ink(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          color: t.card,
+                          border: Border.all(
+                            color: open ? t.accent.withOpacity(0.55) : t.cardBorder,
+                            width: open ? 1.4 : 1,
+                          ),
+                        ),
+                        child: Column(
+                          children: [
+                            InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: () {
+                                setState(() {
+                                  _shopOpenCat = open ? null : catId;
+                                });
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
+                                child: Row(
+                                  children: [
+                                    Text(emoji, style: const TextStyle(fontSize: 22)),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(title,
+                                              style: TextStyle(
+                                                  color: t.text,
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 14.5)),
+                                          const SizedBox(height: 3),
+                                          Text(summary,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.35)),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: t.accent.withOpacity(0.12),
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: Text('$count',
+                                          style: TextStyle(
+                                              color: t.accent,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12)),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Icon(
+                                      open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                                      color: t.muted,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (open) ...[
+                              Divider(height: 1, color: t.cardBorder),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
+                                child: Column(
+                                  children: [
+                                    for (final p in plans)
+                                      _buildShopPlanCard(p, renewMode: false),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }),
               ],
 
               const SizedBox(height: 8),
-              // خرید کامل از شیت قدیمی (گروه‌بندی سرور)
               Material(
                 color: Colors.transparent,
                 child: InkWell(
@@ -8395,7 +8493,6 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 ),
               ),
 
-              // تمدید همیشه در دسترس (کم‌رنگ‌تر اگر needRenew بالا بوده)
               if (canShop && hasActive && userData?['is_test_service'] != true) ...[
                 const SizedBox(height: 12),
                 _buildDashboardActionTile(

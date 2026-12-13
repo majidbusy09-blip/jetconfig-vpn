@@ -403,3 +403,11 @@ The project/repository task namespace scan now owns both `os.scandir` iterators 
 - Defensive corrections: preserve legacy raw data if secure-storage migration fails; reject HTTP redirects from HTTPS subscriptions; validate links with the V2Ray URL parser; isolate local-profile recovery from JET account server refresh; clear guest mode and active-local marker after successful JET login.
 - No merge, production release, API, bot, payment, or V2Ray core changes.
 - CI and on-device behavior remain unverified until validation completes and the APK is tested.
+
+
+## Phase 1 source correction — 2026-12-13
+
+- Fixed the multiline Persian login helper text as a valid escaped newline in Dart.
+- Updated `lib/main.dart` blob: `6a35dc6de7cf99d7a42b83cb453ee22a0956a930`.
+- Updated source metrics: 11,986 lines / 489,081 UTF-8 bytes / 465,236 Unicode code points.
+- Regenerated `docs/generated/jet_vpn_code_index.json` for the corrected source.

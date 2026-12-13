@@ -11326,8 +11326,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             ),
             const SizedBox(height: 8),
             Text(
-              'بدون حساب JET هم می‌توانید لینک یا کانفیگ خود را اضافه و وصل شوید.
-خرید و تمدید فقط با حساب JET ممکن است.',
+              'بدون حساب JET هم می‌توانید لینک یا کانفیگ خود را اضافه و وصل شوید.\nخرید و تمدید فقط با حساب JET ممکن است.',
               textAlign: TextAlign.center,
               style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.4),
             ),

@@ -24,8 +24,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.11';
-const int appVersionCode = 311;
+const String appVersion = 'v2.6.12';
+const int appVersionCode = 312;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -651,8 +651,14 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   Map<String, dynamic>? userData;
   String? savedUser;
   String? savedPass;
-  /// پروفایل‌های محلی: هر کدام username/password/label
+  /// پروفایل‌های حساب JET (یوزر/رمز) — حذف ≠ حذف اشتراک سرور
   List<Map<String, String>> profiles = [];
+  /// پروفایل‌های شخصی (کانفیگ/لینک محلی) — حداکثر _kMaxLocalConfigs
+  static const int _kMaxLocalConfigs = 20;
+  List<Map<String, dynamic>> _localConfigs = [];
+  /// منبع فعال اتصال در فازهای بعد: jet_account | local_config
+  String _activeConfigSource = 'jet_account';
+  String? _activeLocalConfigId;
   List<ServerModel> serverList = [];
   int selectedServerIndex = 0;
 
@@ -2792,6 +2798,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   Future<void> _loadSavedPreferences() async {
     final prefs = await SharedPreferences.getInstance();
     await _loadProfilesFromPrefs(prefs);
+    await _loadLocalConfigsFromPrefs(prefs);
     final user = prefs.getString('saved_username');
     final pass = prefs.getString('saved_password') ?? '';
     String savedTunnel = prefs.getString('pref_tunnel_mode') ?? '';
@@ -7770,6 +7777,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       return Center(child: CircularProgressIndicator(color: t.accent));
     }
     if (savedUser == null || userData == null) {
+      if (_mainTabIndex == 3) return _buildMyConfigsTab(context);
       return _buildLoginView();
     }
     switch (_mainTabIndex) {
@@ -7778,7 +7786,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       case 2:
         return _buildSupportTab(context);
       case 3:
-        return _buildMyConfigSkeletonTab(context);
+        return _buildMyConfigsTab(context);
       case 0:
       default:
         return _buildDashboardView();
@@ -8714,52 +8722,542 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     );
   }
 
-  Widget _buildMyConfigSkeletonTab(BuildContext context) {
+
+  // ─── پروفایل‌های شخصی (کانفیگ محلی) — فاز ۰: ذخیره و UI ───
+  Future<void> _loadLocalConfigsFromPrefs(SharedPreferences prefs) async {
+    try {
+      final raw = prefs.getString('local_configs_v1') ?? '';
+      final list = <Map<String, dynamic>>[];
+      if (raw.isNotEmpty) {
+        final dec = json.decode(raw);
+        if (dec is List) {
+          for (final e in dec) {
+            if (e is Map) {
+              final m = Map<String, dynamic>.from(e);
+              if ('${m['id'] ?? ''}'.trim().isEmpty) continue;
+              list.add(m);
+            }
+          }
+        }
+      }
+      final src = prefs.getString('active_config_source') ?? 'jet_account';
+      final aid = prefs.getString('active_local_config_id');
+      if (mounted) {
+        setState(() {
+          _localConfigs = list.take(_kMaxLocalConfigs).toList();
+          _activeConfigSource = (src == 'local_config') ? 'local_config' : 'jet_account';
+          _activeLocalConfigId = (aid != null && aid.isNotEmpty) ? aid : null;
+        });
+      } else {
+        _localConfigs = list.take(_kMaxLocalConfigs).toList();
+        _activeConfigSource = (src == 'local_config') ? 'local_config' : 'jet_account';
+        _activeLocalConfigId = (aid != null && aid.isNotEmpty) ? aid : null;
+      }
+    } catch (e) {
+      debugPrint('loadLocalConfigs: $e');
+    }
+  }
+
+  Future<void> _persistLocalConfigs() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('local_configs_v1', json.encode(_localConfigs));
+    await prefs.setString('active_config_source', _activeConfigSource);
+    if (_activeLocalConfigId != null && _activeLocalConfigId!.isNotEmpty) {
+      await prefs.setString('active_local_config_id', _activeLocalConfigId!);
+    } else {
+      await prefs.remove('active_local_config_id');
+    }
+  }
+
+  /// تشخیص نوع ورودی: لینک ساب یا چند شِیرلینک
+  String _detectLocalConfigType(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return 'empty';
+    final lines = s
+        .split(RegExp(r'\r?\n'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final hasShare = lines.any((l) {
+      final x = l.toLowerCase();
+      return x.startsWith('vless://') ||
+          x.startsWith('vmess://') ||
+          x.startsWith('trojan://') ||
+          x.startsWith('ss://');
+    });
+    if (hasShare) return 'share_links';
+    final onlyHttp = lines.isNotEmpty &&
+        lines.every((l) {
+          final x = l.toLowerCase();
+          return x.startsWith('http://') || x.startsWith('https://');
+        });
+    if (onlyHttp) return 'subscription_url';
+    // شاید کل متن یک URL در یک خط با فاصله باشد
+    final lower = s.toLowerCase();
+    if ((lower.startsWith('http://') || lower.startsWith('https://')) && !hasShare) {
+      return 'subscription_url';
+    }
+    return 'unknown';
+  }
+
+  int _countShareLinksInRaw(String raw) {
+    return RegExp(
+      r'(?:vless|vmess|trojan|ss)://[^\s]+',
+      caseSensitive: false,
+    ).allMatches(raw).length;
+  }
+
+  String _defaultNameForLocalRaw(String raw, String type) {
+    if (type == 'subscription_url') {
+      try {
+        final u = Uri.parse(raw.trim().split(RegExp(r'\r?\n')).first.trim());
+        final host = u.host;
+        if (host.isNotEmpty) return 'ساب · $host';
+      } catch (_) {}
+      return 'لینک اشتراک';
+    }
+    final m = RegExp(r'#(.*)').firstMatch(raw);
+    if (m != null) {
+      final frag = Uri.decodeComponent(m.group(1)!.trim());
+      if (frag.isNotEmpty && frag.length <= 40) return frag;
+    }
+    final n = _countShareLinksInRaw(raw);
+    if (n > 1) return 'چند سرور ($n)';
+    return 'کانفیگ شخصی';
+  }
+
+  Future<void> _addLocalConfig({required String name, required String raw}) async {
+    final cleaned = raw.trim();
+    if (cleaned.isEmpty) {
+      _showToast('متن کانفیگ خالی است', isError: true);
+      return;
+    }
+    if (_localConfigs.length >= _kMaxLocalConfigs) {
+      _showToast('حداکثر $_kMaxLocalConfigs پروفایل شخصی مجاز است', isError: true);
+      return;
+    }
+    final type = _detectLocalConfigType(cleaned);
+    if (type == 'empty' || type == 'unknown') {
+      _showToast(
+        'فرمت پشتیبانی‌شده نیست.\nلینک اشتراک (https) یا لینک‌های vless/vmess/trojan/ss را وارد کنید.',
+        isError: true,
+      );
+      return;
+    }
+    final id = 'lc_${DateTime.now().millisecondsSinceEpoch}_${_localConfigs.length}';
+    final displayName = name.trim().isEmpty ? _defaultNameForLocalRaw(cleaned, type) : name.trim();
+    final entry = <String, dynamic>{
+      'id': id,
+      'name': displayName,
+      'type': type,
+      'raw': cleaned,
+      'created_at': DateTime.now().toIso8601String(),
+      'updated_at': DateTime.now().toIso8601String(),
+      'link_count': type == 'share_links' ? _countShareLinksInRaw(cleaned) : 1,
+    };
+    setState(() {
+      _localConfigs = [..._localConfigs, entry];
+    });
+    await _persistLocalConfigs();
+    _showToast('پروفایل «$displayName» ذخیره شد');
+  }
+
+  Future<void> _renameLocalConfig(String id, String newName) async {
+    final n = newName.trim();
+    if (n.isEmpty) {
+      _showToast('نام نمی‌تواند خالی باشد', isError: true);
+      return;
+    }
+    final idx = _localConfigs.indexWhere((e) => '${e['id']}' == id);
+    if (idx < 0) return;
+    setState(() {
+      final m = Map<String, dynamic>.from(_localConfigs[idx]);
+      m['name'] = n;
+      m['updated_at'] = DateTime.now().toIso8601String();
+      _localConfigs = [..._localConfigs]..[idx] = m;
+    });
+    await _persistLocalConfigs();
+  }
+
+  Future<void> _deleteLocalConfig(String id) async {
+    setState(() {
+      _localConfigs = _localConfigs.where((e) => '${e['id']}' != id).toList();
+      if (_activeLocalConfigId == id) {
+        _activeLocalConfigId = null;
+        // اگر منبع محلی بود، به حساب JET برگرد (فاز اتصال بعداً کامل می‌شود)
+        if (_activeConfigSource == 'local_config') {
+          _activeConfigSource = 'jet_account';
+        }
+      }
+    });
+    await _persistLocalConfigs();
+    _showToast('پروفایل شخصی حذف شد');
+  }
+
+  void _showAddLocalConfigSheet() {
+    final t = ui;
+    final nameCtrl = TextEditingController();
+    final rawCtrl = TextEditingController();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: t.sheet,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + MediaQuery.of(ctx).viewInsets.bottom),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40, height: 4,
+                      decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text('افزودن کانفیگ شخصی', textAlign: TextAlign.center,
+                      style: TextStyle(color: t.text, fontWeight: FontWeight.w900, fontSize: 16)),
+                  const SizedBox(height: 6),
+                  Text(
+                    'لینک اشتراک (https) یا یک/چند لینک vless · vmess · trojan · ss\nچند لینک در یک پروفایل = چند سرور زیرمجموعه',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: t.muted, fontSize: 12, height: 1.4),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: nameCtrl,
+                    style: TextStyle(color: t.text),
+                    decoration: InputDecoration(
+                      labelText: 'نام نمایشی (اختیاری)',
+                      labelStyle: TextStyle(color: t.muted),
+                      filled: true,
+                      fillColor: t.card,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: rawCtrl,
+                    style: TextStyle(color: t.text, fontSize: 12.5),
+                    minLines: 5,
+                    maxLines: 10,
+                    decoration: InputDecoration(
+                      labelText: 'متن کانفیگ یا لینک',
+                      alignLabelWithHint: true,
+                      labelStyle: TextStyle(color: t.muted),
+                      filled: true,
+                      fillColor: t.card,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: t.accent,
+                      foregroundColor: Colors.black,
+                      minimumSize: const Size(double.infinity, 48),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await _addLocalConfig(name: nameCtrl.text, raw: rawCtrl.text);
+                    },
+                    child: const Text('بررسی و ذخیره', style: TextStyle(fontWeight: FontWeight.w900)),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'QR و فایل در نسخه‌های بعد اضافه می‌شود',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: t.muted, fontSize: 11),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _showRenameLocalConfigDialog(Map<String, dynamic> item) {
+    final t = ui;
+    final ctrl = TextEditingController(text: '${item['name'] ?? ''}');
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: t.sheet,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: const Text('تغییر نام پروفایل', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          content: TextField(
+            controller: ctrl,
+            style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(hintText: 'نام جدید', hintStyle: TextStyle(color: Colors.white38)),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('انصراف', style: TextStyle(color: Colors.grey))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: t.accent, foregroundColor: Colors.black),
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await _renameLocalConfig('${item['id']}', ctrl.text);
+              },
+              child: const Text('ذخیره'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMyConfigsTab(BuildContext context) {
     final t = ui;
     final pad = _idealHPad(context);
+    final hasJet = savedUser != null && savedPass != null;
+
     return SafeArea(
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: _idealContentMaxWidth(context)),
           child: ListView(
-            padding: EdgeInsets.fromLTRB(pad, 20, pad, 20),
+            padding: EdgeInsets.fromLTRB(pad, 14, pad, 24),
             children: [
-              Icon(Icons.hub_rounded, size: 48, color: t.accent.withOpacity(0.85)),
-              const SizedBox(height: 12),
+              Text('مدیریت کانفیگ', textAlign: TextAlign.center,
+                  style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 4),
               Text(
-                'کانفیگ‌های من',
+                'حساب JET و کانفیگ‌های شخصی جدا مدیریت می‌شوند',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w900),
+                style: TextStyle(color: t.muted, fontSize: 12, height: 1.35),
+              ),
+              const SizedBox(height: 16),
+
+              // ── بخش حساب JET ──
+              Row(
+                children: [
+                  Icon(Icons.verified_user_rounded, color: t.accent, size: 18),
+                  const SizedBox(width: 8),
+                  Text('حساب JET', style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 14)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (hasJet)
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: t.card,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: t.accent.withOpacity(0.35)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              savedUser ?? '',
+                              style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 14),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: t.success.withOpacity(0.15),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text('حساب فعال', style: TextStyle(color: t.success, fontSize: 10, fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'سرورها از API پس از ورود دریافت می‌شوند. حذف این کارت از لیست پروفایل‌های ذخیره‌شده، اشتراک سرور را پاک نمی‌کند.',
+                        style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.35),
+                      ),
+                      if (profiles.length > 1) ...[
+                        const SizedBox(height: 10),
+                        Text('پروفایل‌های ذخیره‌شده روی این گوشی: ${profiles.length}',
+                            style: TextStyle(color: t.muted, fontSize: 11)),
+                      ],
+                    ],
+                  ),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: t.card,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: t.cardBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('وارد حساب JET نشده‌اید',
+                          style: TextStyle(color: t.text, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 6),
+                      Text(
+                        'برای خرید، تمدید و دریافت سرور از پنل، از خانه خارج و وارد حساب شوید. استفاده از کانفیگ شخصی بدون حساب ممکن است.',
+                        style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.35),
+                      ),
+                    ],
+                  ),
+                ),
+
+              const SizedBox(height: 20),
+
+              // ── بخش شخصی ──
+              Row(
+                children: [
+                  Icon(Icons.folder_shared_rounded, color: const Color(0xFFA78BFA), size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('کانفیگ‌های شخصی',
+                        style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 14)),
+                  ),
+                  Text('${_localConfigs.length}/$_kMaxLocalConfigs',
+                      style: TextStyle(color: t.muted, fontSize: 12)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'هر پروفایل می‌تواند چند سرور (چند لینک) داشته باشد. اتصال از این پروفایل‌ها در مرحله بعد فعال می‌شود.',
+                style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.35),
               ),
               const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-                decoration: BoxDecoration(
-                  color: t.card,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: t.accent.withOpacity(0.28)),
-                ),
-                child: Text(
-                  'به‌زودی می‌توانید لینک اشتراک یا کانفیگ شخصی را اینجا اضافه کنید و مدیریت کنید.\n\n'
-                  'فعلاً از ورود با نام کاربری JET یا اشتراک‌های همین حساب استفاده کنید.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.45),
+
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: _localConfigs.length >= _kMaxLocalConfigs
+                      ? () => _showToast('سقف $_kMaxLocalConfigs پروفایل پر است', isError: true)
+                      : _showAddLocalConfigSheet,
+                  child: Ink(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      gradient: LinearGradient(
+                        colors: [t.accent.withOpacity(0.9), const Color(0xFF7C3AED).withOpacity(0.85)],
+                      ),
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 14, horizontal: 14),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.add_circle_outline, color: Colors.white),
+                          SizedBox(width: 8),
+                          Text('افزودن کانفیگ شخصی',
+                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14)),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 14),
-              if (savedUser != null)
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: t.accent,
-                    side: BorderSide(color: t.accent.withOpacity(0.5)),
-                    minimumSize: const Size(double.infinity, 46),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              const SizedBox(height: 12),
+
+              if (_localConfigs.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Text(
+                    'هنوز پروفایل شخصی ندارید.\nلینک اشتراک یا لینک‌های vless/vmess/trojan/ss را اضافه کنید.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.45),
                   ),
-                  onPressed: _showProfilesSheet,
-                  icon: const Icon(Icons.people_alt_rounded, size: 18),
-                  label: const Text('مدیریت اشتراک‌های همین حساب', style: TextStyle(fontWeight: FontWeight.bold)),
-                ),
+                )
+              else
+                ..._localConfigs.map((item) {
+                  final id = '${item['id']}';
+                  final name = '${item['name'] ?? 'بدون نام'}';
+                  final type = '${item['type'] ?? ''}';
+                  final linkCount = item['link_count'] is int
+                      ? item['link_count'] as int
+                      : int.tryParse('${item['link_count'] ?? 1}') ?? 1;
+                  final typeLabel = type == 'subscription_url'
+                      ? 'لینک اشتراک'
+                      : (type == 'share_links' ? 'لینک سرور' : type);
+                  final meta = type == 'share_links'
+                      ? '$typeLabel · $linkCount سرور'
+                      : typeLabel;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+                      decoration: BoxDecoration(
+                        color: t.card,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: t.cardBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            type == 'subscription_url' ? Icons.link_rounded : Icons.dns_rounded,
+                            color: const Color(0xFFA78BFA),
+                            size: 22,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(name,
+                                    style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 13.5)),
+                                const SizedBox(height: 3),
+                                Text(meta, style: TextStyle(color: t.muted, fontSize: 11.5)),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'تغییر نام',
+                            onPressed: () => _showRenameLocalConfigDialog(item),
+                            icon: Icon(Icons.edit_outlined, color: t.muted, size: 20),
+                          ),
+                          IconButton(
+                            tooltip: 'حذف',
+                            onPressed: () async {
+                              final ok = await showDialog<bool>(
+                                context: context,
+                                builder: (ctx) => Directionality(
+                                  textDirection: TextDirection.rtl,
+                                  child: AlertDialog(
+                                    backgroundColor: t.sheet,
+                                    title: const Text('حذف پروفایل شخصی؟', style: TextStyle(color: Colors.white)),
+                                    content: Text(
+                                      '«$name» فقط از این گوشی حذف می‌شود و به حساب JET ربطی ندارد.',
+                                      style: const TextStyle(color: Colors.white70, height: 1.4),
+                                    ),
+                                    actions: [
+                                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+                                      ElevatedButton(
+                                        style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+                                        onPressed: () => Navigator.pop(ctx, true),
+                                        child: const Text('حذف'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                              if (ok == true) await _deleteLocalConfig(id);
+                            },
+                            icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 20),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
             ],
           ),
         ),
@@ -8770,7 +9268,6 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   Widget _buildPhaseABottomBar(BuildContext context) {
     final t = ui;
     final loggedIn = savedUser != null && userData != null;
-    if (!loggedIn) return const SizedBox.shrink();
 
     Widget item({
       required int index,
@@ -8872,8 +9369,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(
             children: [
-              // در RTL: ترتیب children از راست به چپ رسم می‌شود
-              // می‌خواهیم از راست به چپ: خانه | فروشگاه | پشتیبانی | کانفیگ
+              // در حالت مهمان فقط خانه و مدیریت کانفیگ در دسترس است.
+            if (loggedIn) ...[
               item(index: 0, icon: Icons.home_rounded, label: 'خانه', prominent: true),
               item(
                 index: 1,
@@ -8883,6 +9380,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               ),
               item(index: 2, icon: Icons.support_agent_rounded, label: 'پشتیبانی'),
               item(index: 3, icon: Icons.hub_outlined, label: 'کانفیگ من'),
+            ] else ...[
+              item(index: 0, icon: Icons.home_rounded, label: 'ورود به حساب'),
+              item(index: 3, icon: Icons.hub_outlined, label: 'کانفیگ من', prominent: true),
+            ],
             ],
           ),
         ),
@@ -9045,7 +9546,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             _buildMainBody(context),
           ],
         ),
-        bottomNavigationBar: loggedIn ? _buildPhaseABottomBar(context) : null,
+        bottomNavigationBar: _buildPhaseABottomBar(context),
       ),
     );
   }

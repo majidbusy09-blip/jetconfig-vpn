@@ -386,3 +386,50 @@ The project/repository task namespace scan now owns both `os.scandir` iterators 
 - Live Hesabgar main is `11d44f24ad0cf2ba5ab9a278adeb532a35c677a6`, repository ID `1423683236`. All five required memory documents and `pubspec.lock` are tracked on that exact revision.
 - Target validation run `45748004622` passed with Flutter 3.27.4 / Dart 3.6.2, static analysis, and 74 tests. Project-bound source-index generation and Task Intelligence smoke tests passed inside CI.
 - Current readiness is `NEEDS_REVIEW`, with no hard blockers and one material runtime gate: central handoff still does not automatically provision/retrieve the exact project/revision-bound source index. Keep Hesabgar lifecycle `registered`, `source_index.strategy=none`, app version `1.0.9+10`; no app source was changed.
+
+## Latest application source fingerprint — 2026-12-13
+
+- App source/version: `lib/main.dart` blob `1436d7590392a803c6ff9d8d931b5174a32cadeb`; JET VPN `2.6.12+312` (Phase 0 staged in PR #204; test-only, not merged).
+- Source metrics: 11,655 lines / 475,899 UTF-8 bytes / 452,753 Unicode code points.
+
+
+## Latest validation intake — JET VPN 2.6.13+313 Phase 1 (2026-12-13)
+
+- Release Center source: `app-release-center/inbox/jet-vpn/drop` (`main.dart` + `pubspec.yaml`).
+- Validation branch: `test/jet-vpn-2.6.13-phase1-20261213`, based on user-tested Phase 0 head `cd0faee7b253c510042bf3787bdbbe155f9b2ca8`.
+- App version: `2.6.13+313`; source blob: `3c7483bba1e57486979d65d47af6dbcea715d530`.
+- Source metrics: 11,987 lines / 489,080 UTF-8 bytes / 465,235 Unicode code points.
+- Phase 1: VLESS/VMess/Trojan/Shadowsocks share-link parsing, HTTPS subscription retrieval, conversion to `ServerModel`, and applying local profiles to the existing server list.
+- Defensive corrections: preserve legacy raw data if secure-storage migration fails; reject HTTP redirects from HTTPS subscriptions; validate links with the V2Ray URL parser; isolate local-profile recovery from JET account server refresh; clear guest mode and active-local marker after successful JET login.
+- No merge, production release, API, bot, payment, or V2Ray core changes.
+- CI and on-device behavior remain unverified until validation completes and the APK is tested.
+
+
+## Phase 1 source correction — 2026-12-13
+
+- Fixed the multiline Persian login helper text as a valid escaped newline in Dart.
+- Updated `lib/main.dart` blob: `6a35dc6de7cf99d7a42b83cb453ee22a0956a930`.
+- Updated source metrics: 11,986 lines / 489,081 UTF-8 bytes / 465,236 Unicode code points.
+- Regenerated `docs/generated/jet_vpn_code_index.json` for the corrected source.
+
+
+## JET VPN 2.6.14+314 — Phase 2 validation intake (2026-12-13)
+
+- Release Center inputs: `app-release-center/inbox/jet-vpn/drop/main.dart` and `pubspec.yaml`.
+- Phase 2 branch: `test/jet-vpn-2.6.14-phase2-20261213`, based on Phase 1 validation head `b743df7144a6f9ed9b4d09070bb35643d15d3693` (PR #205).
+- Package version: `2.6.14+314`; source blob: `34741c5217154bc45873cc6f0b2d3129e7258c89`.
+- Source metrics: 12,384 lines / 506,682 UTF-8 bytes / 481,906 Unicode code points.
+- Completed Phase 2 scope: home source indicator; local-only dashboard summary; block store, purchase, renewal and free-test actions while local source is active; prevent account refresh from replacing local server list; restore selected local profile servers on cold start and resume the last requested connection in smart and manual modes.
+- Preserved Phase 1 safeguards: secure-storage migration data-loss guard, HTTPS redirect enforcement, V2Ray URL parser validation, local/account cache isolation, and guest-to-JET source transition.
+- No V2Ray core, tunnel mode, API, bot, payment, or production release changes.
+- This branch is test-only. CI validation and device-level connection behavior remain to be verified.
+
+
+## Latest submitted application snapshot — JET VPN 2.6.15+315 (Phase 3 test)
+
+- Source branch: `test/jet-vpn-2.6.15-phase3-20261213`; PR #207 is open and not merged.
+- Submitted source imported from Release Center: `main.dart` blob `3b97447ec7585204f9e482854c3d321aa9d2139e`; `pubspec.yaml` version `2.6.15+315`.
+- Source metrics: 12,528 lines / 515,977 UTF-8 bytes / 490,799 Unicode code points.
+- Phase 3 scope in this submission: saved JET account profile listing and activation, username/subscription URL copy, expandable account server list, guest local-session shell, and explicit logout/return-to-login flow.
+- Phase 0–2 behavior is carried forward from the Phase 2 validation branch. Device validation is pending; CI success is not yet established.
+- No merge, public release, backend, bot, payment, or server change is included.

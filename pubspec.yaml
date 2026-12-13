@@ -1,7 +1,7 @@
 name: jet_vpn
 description: "JET VPN - High Speed Secure VPN"
 publish_to: 'none'
-version: 2.6.11+311
+version: 2.6.14+314
 
 environment:
   sdk: '>=3.1.0 <4.0.0'
@@ -13,6 +13,7 @@ dependencies:
   flutter_v2ray_client: 3.5.0
   http: ^1.2.0
   shared_preferences: ^2.2.2
+  flutter_secure_storage: ^9.2.2
   url_launcher: ^6.2.5
   percent_indicator: ^4.2.3
   cupertino_icons: ^1.0.6

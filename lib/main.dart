@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:path_provider/path_provider.dart';
@@ -24,8 +25,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.11';
-const int appVersionCode = 311;
+const String appVersion = 'v2.6.14';
+const int appVersionCode = 314;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -651,8 +652,19 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   Map<String, dynamic>? userData;
   String? savedUser;
   String? savedPass;
-  /// پروفایل‌های محلی: هر کدام username/password/label
+  /// پروفایل‌های حساب JET (یوزر/رمز) — حذف ≠ حذف اشتراک سرور
   List<Map<String, String>> profiles = [];
+  /// پروفایل‌های شخصی (کانفیگ/لینک محلی) — حداکثر _kMaxLocalConfigs
+  static const int _kMaxLocalConfigs = 20;
+  List<Map<String, dynamic>> _localConfigs = [];
+  /// منبع فعال اتصال: jet_account | local_config
+  String _activeConfigSource = 'jet_account';
+  String? _activeLocalConfigId;
+  /// ورود بدون حساب JET (مسیر کانفیگ شخصی)
+  bool _guestLocalSession = false;
+  static const FlutterSecureStorage _secureStore = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
   List<ServerModel> serverList = [];
   int selectedServerIndex = 0;
 
@@ -2256,6 +2268,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
   /// کارت‌های خرید/تمدید روی داشبورد فقط وقتی لازم است
   bool _showDashboardShopCards() {
+    if (_activeConfigSource == 'local_config') return false;
     if (userData == null) return false;
     if (!_hasActiveSubscription()) return true; // کاربر بدون اشتراک / منقضی
     if (userData?['is_test_service'] == true || _isTestUsername(userData)) return true;
@@ -2717,6 +2730,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     _mainTabIndex = 0;
     await prefs.remove('saved_username');
     await prefs.remove('saved_password');
+    await prefs.setBool('guest_local_session', false);
     await prefs.remove('last_server_id');
     await prefs.remove('last_server_config');
     await prefs.remove('last_server_name');
@@ -2737,6 +2751,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       setState(() {
         savedUser = null;
         savedPass = null;
+        _guestLocalSession = false;
+        _activeConfigSource = 'jet_account';
+        _activeLocalConfigId = null;
         userData = null;
         serverList.clear();
         selectedServerIndex = 0;
@@ -2746,7 +2763,12 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         isConnecting = false;
         _userWantsConnected = false;
         _isRecovering = false;
+        _authGate = 'choose';
       });
+    } else {
+      _guestLocalSession = false;
+      _activeConfigSource = 'jet_account';
+      _activeLocalConfigId = null;
     }
   }
 
@@ -2763,6 +2785,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('saved_username', username);
     await prefs.setString('saved_password', password);
+    await prefs.setBool('guest_local_session', false);
     // کش سرور پروفایل قبلی را پاک کن تا قاطی نشود
     await prefs.remove('cached_user_json');
     await prefs.remove('cached_servers_json');
@@ -2772,6 +2795,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       setState(() {
         savedUser = username;
         savedPass = password;
+        _guestLocalSession = false;
         userData = null;
         serverList.clear();
         selectedServerIndex = 0;
@@ -2792,6 +2816,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   Future<void> _loadSavedPreferences() async {
     final prefs = await SharedPreferences.getInstance();
     await _loadProfilesFromPrefs(prefs);
+    await _loadLocalConfigsFromPrefs(prefs);
+    _guestLocalSession = prefs.getBool('guest_local_session') ?? false;
     final user = prefs.getString('saved_username');
     final pass = prefs.getString('saved_password') ?? '';
     String savedTunnel = prefs.getString('pref_tunnel_mode') ?? '';
@@ -2876,8 +2902,23 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           savedPass = pass;
           _userController.text = user;
           _passController.text = pass;
+          _guestLocalSession = false;
+        } else if (_guestLocalSession) {
+          // جلوگیری از صفحه سفید بعد از بستن اپ در حالت کانفیگ شخصی
+          userData ??= {
+            'ok': true,
+            'has_subscription': false,
+            'username': 'local',
+            'status': 'local_profile',
+            'is_local_profile': true,
+            'can_claim_test': false,
+            'can_renew': false,
+            'total_gb': 0,
+            'remaining_gb': 0,
+            'expire_days': 0,
+          };
         }
-        if (cachedUser != null) {
+        if (cachedUser != null && (user != null && user.isNotEmpty)) {
           userData = cachedUser;
           if (cachedServers.isNotEmpty) {
             serverList = cachedServers;
@@ -2887,7 +2928,12 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       });
     }
 
-    if (user != null && user.isNotEmpty && pass.isNotEmpty) {
+    if (_activeConfigSource == 'local_config') {
+      await _restoreLocalConfigAfterLoad(prefs);
+    }
+
+    if (user != null && user.isNotEmpty && pass.isNotEmpty &&
+        _activeConfigSource != 'local_config') {
       final hasCache = cachedUser != null && cachedServers.isNotEmpty;
       // بروزرسانی خودکار فقط اگر تنظیم روشن باشد یا کش نداشته باشیم
       if (prefAutoRefresh || !hasCache) {
@@ -2901,6 +2947,75 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         // فقط پینگ بدون فراخوانی API
         _pingAllServers(allowFallbackSwitch: false);
       }
+    }
+  }
+
+  Future<void> _restoreLocalConfigAfterLoad(SharedPreferences prefs) async {
+    final id = _activeLocalConfigId;
+    Map<String, dynamic>? active;
+    if (id != null && id.isNotEmpty) {
+      for (final item in _localConfigs) {
+        if ('${item['id']}' == id) {
+          active = item;
+          break;
+        }
+      }
+    }
+    if (active == null) {
+      await prefs.setBool(_kWantConnectedPref, false);
+      _userWantsConnected = false;
+      if (mounted) {
+        setState(() {
+          serverList = [];
+          selectedServerIndex = 0;
+          activePing = -1;
+          isConnecting = false;
+          _connectionVerified = false;
+        });
+        _showToast('پروفایل محلی قبلی پیدا نشد؛ از تب کانفیگ من دوباره آن را اعمال کنید', isError: true);
+      }
+      return;
+    }
+    try {
+      final servers = await _resolveLocalConfigServers(active);
+      if (servers.isEmpty) throw Exception('پروفایل سروری ندارد');
+      if (!mounted) return;
+      setState(() {
+        serverList = servers;
+        selectedServerIndex = 0;
+        activePing = -1;
+        _connectionVerified = false;
+        if (_guestLocalSession || userData == null) {
+          userData = {
+            'ok': true,
+            'has_subscription': false,
+            'username': '${active!['name'] ?? 'local'}',
+            'status': 'local_profile',
+            'is_local_profile': true,
+            'can_claim_test': false,
+            'can_renew': false,
+            'total_gb': 0,
+            'remaining_gb': 0,
+            'expire_days': 0,
+            'servers_count': servers.length,
+          };
+        }
+      });
+      _connLog('restored local profile id=$id servers=${servers.length}');
+    } catch (e) {
+      await prefs.setBool(_kWantConnectedPref, false);
+      _userWantsConnected = false;
+      if (mounted) {
+        setState(() {
+          serverList = [];
+          selectedServerIndex = 0;
+          activePing = -1;
+          isConnecting = false;
+          _connectionVerified = false;
+        });
+        _showToast('بازیابی کانفیگ شخصی ناموفق بود؛ پروفایل را دوباره اعمال کنید', isError: true);
+      }
+      debugPrint('restoreLocalConfigAfterLoad: $e');
     }
   }
 
@@ -4124,6 +4239,33 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         } else {
           _startHealthWatch(slow: true);
         }
+      } else if (_activeConfigSource == 'local_config') {
+        if (mounted) {
+          setState(() {
+            isConnecting = true;
+            _connectionVerified = false;
+            _uiForceDisconnected = false;
+          });
+        }
+        _startNativeStopPoll();
+        final gen = ++_recoveryGen;
+        final started = await _startCoreOnIndex(
+          selectedServerIndex.clamp(0, serverList.length - 1),
+          recoveryGen: gen,
+        );
+        if (started && await _waitUntilVerified(gen, seconds: 12)) {
+          _connLog('local manual cold restore verified');
+          return;
+        }
+        if (!mounted || gen != _recoveryGen) return;
+        _userWantsConnected = false;
+        await _persistWantConnected(false);
+        setState(() {
+          isConnecting = false;
+          _connectionVerified = false;
+          _uiForceDisconnected = true;
+        });
+        _showToast('اتصال خودکار پروفایل شخصی برقرار نشد؛ دوباره اتصال را بزنید', isError: true);
       }
     } catch (e) {
       _connLog('restore want err: $e');
@@ -4348,6 +4490,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
 
   Future<void> _claimFreeTest() async {
+    if (_activeConfigSource == 'local_config') {
+      _showToast('برای دریافت تست، ابتدا به سرورهای حساب JET برگردید', isError: true);
+      return;
+    }
     final u = savedUser;
     final pw = savedPass;
     if (u == null || pw == null) {
@@ -4492,6 +4638,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   Future<void> _openRenewPlans() async {
+    if (_activeConfigSource == 'local_config') {
+      _showToast('برای تمدید، ابتدا به سرورهای حساب JET برگردید', isError: true);
+      return;
+    }
     final u = savedUser;
     final pw = savedPass;
     if (u == null || pw == null) {
@@ -4642,6 +4792,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
 
   Future<void> _openShopCenter({bool preferRenew = false}) async {
+    if (_activeConfigSource == 'local_config') {
+      _showToast('فروشگاه فقط در حالت حساب JET فعال است', isError: true);
+      return;
+    }
     if (userData == null || savedUser == null) {
       _showToast('ابتدا وارد حساب شوید');
       return;
@@ -5104,6 +5258,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   Future<void> _openPurchasePlans() async {
+    if (_activeConfigSource == 'local_config') {
+      _showToast('برای خرید، ابتدا به سرورهای حساب JET برگردید', isError: true);
+      return;
+    }
     if (savedUser == null || savedPass == null) {
       _showToast('ابتدا وارد حساب شوید');
       return;
@@ -5257,6 +5415,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   Future<void> _createInvoiceAndPay(String planKey, {String actionType = 'new'}) async {
+    if (_activeConfigSource == 'local_config') {
+      _showToast('پرداخت در حالت کانفیگ شخصی غیرفعال است', isError: true);
+      return;
+    }
     final u = savedUser;
     final pw = savedPass;
     if (u == null || pw == null) return;
@@ -5384,6 +5546,14 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         final data = json.decode(res.body);
         if (data['ok'] == true) {
           final prefs = await SharedPreferences.getInstance();
+          final leaveLocalSource = !silentBackground &&
+              (_guestLocalSession || savedUser == null || _activeConfigSource == 'local_config');
+          final preserveLocalServers = silentBackground && _activeConfigSource == 'local_config';
+          if (leaveLocalSource) {
+            await prefs.setBool('guest_local_session', false);
+            await prefs.setString('active_config_source', 'jet_account');
+            await prefs.remove('active_local_config_id');
+          }
           await prefs.setString('saved_username', username);
           await prefs.setString('saved_password', password);
           await _upsertProfile(username, password);
@@ -5411,9 +5581,16 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               userData = Map<String, dynamic>.from(data as Map);
               savedUser = username;
               savedPass = password;
-              serverList = parsed;
-              selectedServerIndex =
-                  parsed.isEmpty ? 0 : restoreIdx.clamp(0, parsed.length - 1);
+              if (leaveLocalSource) {
+                _guestLocalSession = false;
+                _activeConfigSource = 'jet_account';
+                _activeLocalConfigId = null;
+              }
+              if (!preserveLocalServers) {
+                serverList = parsed;
+                selectedServerIndex =
+                    parsed.isEmpty ? 0 : restoreIdx.clamp(0, parsed.length - 1);
+              }
             });
           }
 
@@ -6019,9 +6196,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         return;
       }
 
-      // ۳) یک‌بار رفرش اشتراک (قطعی کامل) سپس آخرین تلاش
+      // ۳) رفرش اشتراک فقط برای منبع حساب JET
       if (!mounted || gen != _recoveryGen || !_userWantsConnected) return;
-      if (savedUser != null && savedPass != null) {
+      if (_activeConfigSource != 'local_config' && savedUser != null && savedPass != null) {
         await _fetchUserData(
           savedUser!,
           savedPass!,
@@ -6195,7 +6372,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       }
       try {
         // اگر لیست خالی است اول رفرش کن
-        if (serverList.isEmpty && savedUser != null && savedPass != null) {
+        if (serverList.isEmpty && _activeConfigSource != 'local_config' && savedUser != null && savedPass != null) {
           await _fetchUserData(
             savedUser!,
             savedPass!,
@@ -6222,7 +6399,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         var hasAlive = serverList.any((s) => s.ping > 0);
 
         // هیچ سرور زنده‌ای نیست → یک‌بار بروزرسانی اشتراک و تلاش مجدد
-        if (!hasAlive && savedUser != null && savedPass != null) {
+        if (!hasAlive && _activeConfigSource != 'local_config' && savedUser != null && savedPass != null) {
           debugPrint('smart connect: no alive servers → refresh subscription');
           await _fetchUserData(
             savedUser!,
@@ -6600,6 +6777,44 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   /// کارت وضعیت اشتراک + نوار مصرف (ترافیک جلسه کنار دکمه اتصال است)
   Widget _buildSubscriptionOverviewCard() {
     final t = ui;
+    if (_activeConfigSource == 'local_config') {
+      String profileName = 'کانفیگ شخصی';
+      for (final item in _localConfigs) {
+        if ('${item['id']}' == _activeLocalConfigId) {
+          final name = '${item['name'] ?? ''}'.trim();
+          if (name.isNotEmpty) profileName = name;
+          break;
+        }
+      }
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: t.card,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFA78BFA).withOpacity(0.35)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.folder_shared_rounded, color: Color(0xFFA78BFA), size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(profileName, style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 13)),
+                  const SizedBox(height: 3),
+                  Text(
+                    'پروفایل محلی · ${serverList.length} سرور آماده اتصال',
+                    style: TextStyle(color: t.muted, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final jet = isJetTheme;
     final data = userData;
     final remainingRaw = data?['remaining_gb'];
@@ -7769,8 +7984,31 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     if (isLoading) {
       return Center(child: CircularProgressIndicator(color: t.accent));
     }
-    if (savedUser == null || userData == null) {
+    // حساب jetvpn یا کانفیگ شخصی (مهمان)
+    final inShell = (savedUser != null && userData != null) || _guestLocalSession;
+    if (!inShell) {
       return _buildLoginView();
+    }
+    // ترمیم اضطراری: مهمان بدون userData → صفحه خاکستری/سفید
+    if (_guestLocalSession && userData == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || userData != null || !_guestLocalSession) return;
+        setState(() {
+          userData = {
+            'ok': true,
+            'has_subscription': serverList.isNotEmpty,
+            'username': 'local',
+            'status': 'local_profile',
+            'is_local_profile': true,
+            'can_claim_test': false,
+            'can_renew': false,
+            'total_gb': 0,
+            'remaining_gb': 0,
+            'expire_days': 0,
+          };
+        });
+      });
+      return Center(child: CircularProgressIndicator(color: t.accent));
     }
     switch (_mainTabIndex) {
       case 1:
@@ -7778,7 +8016,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       case 2:
         return _buildSupportTab(context);
       case 3:
-        return _buildMyConfigSkeletonTab(context);
+        return _buildMyConfigsTab(context);
       case 0:
       default:
         return _buildDashboardView();
@@ -7866,6 +8104,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   Future<void> _ensureShopData() async {
+    if (_activeConfigSource == 'local_config') return;
     if (_shopPlansLoaded || _shopPlansLoading) return;
     _shopPlansLoading = true;
     try {
@@ -7997,6 +8236,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   Future<void> _shopRenewTap() async {
+    if (_activeConfigSource == 'local_config') {
+      _showToast('برای تمدید، ابتدا به سرورهای حساب JET برگردید', isError: true);
+      return;
+    }
     if (!_hasActiveSubscription()) {
       _showToast('اشتراک فعالی برای تمدید نیست؛ ابتدا یک پلن بخرید', isError: true);
       return;
@@ -8166,6 +8409,50 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   Widget _buildShopTab(BuildContext context) {
     final t = ui;
     final pad = _idealHPad(context);
+    if (_activeConfigSource == 'local_config') {
+      return SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(pad),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: t.card,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: t.accent.withOpacity(0.3)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.folder_shared_rounded, color: t.accent, size: 34),
+                  const SizedBox(height: 10),
+                  Text('کانفیگ شخصی فعال است', style: TextStyle(color: t.text, fontSize: 16, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 8),
+                  Text(
+                    'خرید، تمدید و دریافت تست رایگان فقط با منبع حساب JET انجام می‌شود. برای استفاده از فروشگاه، ابتدا به سرورهای حساب خود برگردید.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.5),
+                  ),
+                  const SizedBox(height: 14),
+                  if (savedUser != null && savedPass != null)
+                    ElevatedButton.icon(
+                      onPressed: _switchBackToJetAccountServers,
+                      icon: const Icon(Icons.swap_horiz_rounded),
+                      label: const Text('بازگشت به حساب JET'),
+                    )
+                  else
+                    OutlinedButton(
+                      onPressed: _returnToLoginScreen,
+                      child: const Text('ورود به حساب JET'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final canShop = savedUser != null && savedPass != null;
     final hasActive = canShop && _hasActiveSubscription();
     final needRenew = hasActive && userData?['is_test_service'] != true && _shouldShowRenewInBot();
@@ -8714,51 +9001,937 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     );
   }
 
-  Widget _buildMyConfigSkeletonTab(BuildContext context) {
+
+
+  // ─── پروفایل‌های شخصی (محلی) — ذخیره امن + پارس/اعمال ───
+  Future<void> _enterGuestLocalSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('guest_local_session', true);
+    if (!mounted) return;
+    setState(() {
+      _guestLocalSession = true;
+      _mainTabIndex = 3;
+      _authGate = 'choose';
+      userData ??= {
+        'ok': true,
+        'has_subscription': false,
+        'username': 'local',
+        'status': 'local_profile',
+        'is_local_profile': true,
+        'can_claim_test': false,
+        'can_renew': false,
+        'total_gb': 0,
+        'remaining_gb': 0,
+        'expire_days': 0,
+      };
+    });
+    _showToast('از اینجا کانفیگ خودتان را اضافه کنید', isError: false);
+  }
+
+  /// خروج کامل از نشست فعلی و برگشت به صفحه ورود
+  Future<void> _returnToLoginScreen() async {
+    final prefs = await SharedPreferences.getInstance();
+    await _clearActiveSession(prefs, stopVpn: true);
+    await prefs.setBool('guest_local_session', false);
+    if (mounted) {
+      setState(() {
+        _guestLocalSession = false;
+        _authGate = 'choose';
+        _mainTabIndex = 0;
+      });
+    }
+  }
+
+  /// برگشت از کانفیگ شخصی به سرورهای حساب jetvpn (اگر وارد حساب شده باشد)
+  Future<void> _switchBackToJetAccountServers() async {
+    if (savedUser == null || savedPass == null) {
+      _showToast('ابتدا وارد حساب jetvpn شوید', isError: true);
+      return;
+    }
+    _showToast('در حال بارگذاری سرورهای حساب…', isError: false);
+    setState(() {
+      _activeConfigSource = 'jet_account';
+      _activeLocalConfigId = null;
+    });
+    await _persistLocalConfigsMeta();
+    await _fetchUserData(savedUser!, savedPass!, isManualRefresh: true, doPingOnLoad: false);
+    _showToast('سرورهای حساب jetvpn فعال شد', isError: false);
+  }
+
+  Future<void> _clearGuestLocalSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('guest_local_session', false);
+    if (mounted) {
+      setState(() => _guestLocalSession = false);
+    } else {
+      _guestLocalSession = false;
+    }
+  }
+
+  Future<void> _loadLocalConfigsFromPrefs(SharedPreferences prefs) async {
+    try {
+      final rawMeta = prefs.getString('local_configs_v1') ?? '';
+      final list = <Map<String, dynamic>>[];
+      if (rawMeta.isNotEmpty) {
+        final dec = json.decode(rawMeta);
+        if (dec is List) {
+          for (final e in dec) {
+            if (e is! Map) continue;
+            final m = Map<String, dynamic>.from(e);
+            final id = '${m['id'] ?? ''}'.trim();
+            if (id.isEmpty) continue;
+            // مهاجرت: raw داخل prefs → Secure Storage
+            final legacyRaw = '${m['raw'] ?? ''}';
+            if (legacyRaw.isNotEmpty) {
+              var migrated = false;
+              try {
+                await _secureStore.write(key: 'lc_raw_$id', value: legacyRaw);
+                migrated = true;
+              } catch (err) {
+                debugPrint('secure migrate: $err');
+              }
+              if (migrated) m.remove('raw');
+            }
+            list.add(m);
+          }
+        }
+      }
+      final src = prefs.getString('active_config_source') ?? 'jet_account';
+      final aid = prefs.getString('active_local_config_id');
+      final cleaned = list.take(_kMaxLocalConfigs).toList();
+      // ذخیرهٔ متای بدون raw
+      await prefs.setString('local_configs_v1', json.encode(cleaned));
+      if (mounted) {
+        setState(() {
+          _localConfigs = cleaned;
+          _activeConfigSource = (src == 'local_config') ? 'local_config' : 'jet_account';
+          _activeLocalConfigId = (aid != null && aid.isNotEmpty) ? aid : null;
+        });
+      } else {
+        _localConfigs = cleaned;
+        _activeConfigSource = (src == 'local_config') ? 'local_config' : 'jet_account';
+        _activeLocalConfigId = (aid != null && aid.isNotEmpty) ? aid : null;
+      }
+    } catch (e) {
+      debugPrint('loadLocalConfigs: $e');
+    }
+  }
+
+  Future<void> _persistLocalConfigsMeta() async {
+    final prefs = await SharedPreferences.getInstance();
+    // فقط متا — بدون raw
+    final meta = _localConfigs.map((e) {
+      final m = Map<String, dynamic>.from(e);
+      m.remove('raw');
+      return m;
+    }).toList();
+    await prefs.setString('local_configs_v1', json.encode(meta));
+    await prefs.setString('active_config_source', _activeConfigSource);
+    if (_activeLocalConfigId != null && _activeLocalConfigId!.isNotEmpty) {
+      await prefs.setString('active_local_config_id', _activeLocalConfigId!);
+    } else {
+      await prefs.remove('active_local_config_id');
+    }
+  }
+
+  Future<String> _readLocalRaw(String id) async {
+    try {
+      return (await _secureStore.read(key: 'lc_raw_$id')) ?? '';
+    } catch (e) {
+      debugPrint('readLocalRaw: $e');
+      return '';
+    }
+  }
+
+  Future<void> _writeLocalRaw(String id, String raw) async {
+    await _secureStore.write(key: 'lc_raw_$id', value: raw);
+  }
+
+  Future<void> _deleteLocalRaw(String id) async {
+    try {
+      await _secureStore.delete(key: 'lc_raw_$id');
+    } catch (_) {}
+  }
+
+  String _detectLocalConfigType(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return 'empty';
+    final lines = s
+        .split(RegExp(r'\r?\n'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final hasShare = lines.any((l) {
+      final x = l.toLowerCase();
+      return x.startsWith('vless://') ||
+          x.startsWith('vmess://') ||
+          x.startsWith('trojan://') ||
+          x.startsWith('ss://');
+    });
+    if (hasShare) return 'share_links';
+    final onlyHttp = lines.isNotEmpty &&
+        lines.every((l) {
+          final x = l.toLowerCase();
+          return x.startsWith('http://') || x.startsWith('https://');
+        });
+    if (onlyHttp) {
+      // فقط HTTPS پذیرفته می‌شود
+      final allHttps = lines.every((l) => l.toLowerCase().startsWith('https://'));
+      return allHttps ? 'subscription_url' : 'insecure_http';
+    }
+    final lower = s.toLowerCase();
+    if (lower.startsWith('http://')) return 'insecure_http';
+    if (lower.startsWith('https://')) return 'subscription_url';
+    return 'unknown';
+  }
+
+  int _countShareLinksInRaw(String raw) {
+    return RegExp(
+      r'(?:vless|vmess|trojan|ss)://[^\s]+',
+      caseSensitive: false,
+    ).allMatches(raw).length;
+  }
+
+  String _defaultNameForLocalRaw(String raw, String type) {
+    if (type == 'subscription_url') {
+      try {
+        final u = Uri.parse(raw.trim().split(RegExp(r'\r?\n')).first.trim());
+        final host = u.host;
+        if (host.isNotEmpty) return 'ساب · $host';
+      } catch (_) {}
+      return 'لینک اشتراک';
+    }
+    final m = RegExp(r'#(.*)').firstMatch(raw);
+    if (m != null) {
+      final frag = Uri.decodeComponent(m.group(1)!.trim());
+      if (frag.isNotEmpty && frag.length <= 40) return frag;
+    }
+    final n = _countShareLinksInRaw(raw);
+    if (n > 1) return 'چند سرور ($n)';
+    return 'کانفیگ شخصی';
+  }
+
+  Future<void> _addLocalConfig({required String name, required String raw}) async {
+    final cleaned = raw.trim();
+    if (cleaned.isEmpty) {
+      _showToast('متن کانفیگ خالی است', isError: true);
+      return;
+    }
+    if (_localConfigs.length >= _kMaxLocalConfigs) {
+      _showToast('حداکثر $_kMaxLocalConfigs پروفایل شخصی مجاز است', isError: true);
+      return;
+    }
+    final type = _detectLocalConfigType(cleaned);
+    if (type == 'insecure_http') {
+      _showToast('فقط لینک اشتراک HTTPS مجاز است (HTTP پذیرفته نمی‌شود)', isError: true);
+      return;
+    }
+    if (type == 'empty' || type == 'unknown') {
+      _showToast(
+        'فرمت پشتیبانی‌شده نیست.\nلینک اشتراک HTTPS یا لینک‌های vless/vmess/trojan/ss را وارد کنید.',
+        isError: true,
+      );
+      return;
+    }
+    final id = 'lc_${DateTime.now().millisecondsSinceEpoch}_${_localConfigs.length}';
+    final displayName = name.trim().isEmpty ? _defaultNameForLocalRaw(cleaned, type) : name.trim();
+    try {
+      await _writeLocalRaw(id, cleaned);
+    } catch (e) {
+      _showToast('خطا در ذخیره امن کانفیگ', isError: true);
+      debugPrint('writeLocalRaw: $e');
+      return;
+    }
+    final entry = <String, dynamic>{
+      'id': id,
+      'name': displayName,
+      'type': type,
+      'created_at': DateTime.now().toIso8601String(),
+      'updated_at': DateTime.now().toIso8601String(),
+      'link_count': type == 'share_links' ? _countShareLinksInRaw(cleaned) : 1,
+    };
+    setState(() {
+      _localConfigs = [..._localConfigs, entry];
+    });
+    await _persistLocalConfigsMeta();
+    _showToast('پروفایل «$displayName» ذخیره شد');
+  }
+
+  Future<void> _renameLocalConfig(String id, String newName) async {
+    final n = newName.trim();
+    if (n.isEmpty) {
+      _showToast('نام نمی‌تواند خالی باشد', isError: true);
+      return;
+    }
+    final idx = _localConfigs.indexWhere((e) => '${e['id']}' == id);
+    if (idx < 0) return;
+    setState(() {
+      final m = Map<String, dynamic>.from(_localConfigs[idx]);
+      m['name'] = n;
+      m['updated_at'] = DateTime.now().toIso8601String();
+      _localConfigs = [..._localConfigs]..[idx] = m;
+    });
+    await _persistLocalConfigsMeta();
+  }
+
+  Future<void> _deleteLocalConfig(String id) async {
+    await _deleteLocalRaw(id);
+    setState(() {
+      _localConfigs = _localConfigs.where((e) => '${e['id']}' != id).toList();
+      if (_activeLocalConfigId == id) {
+        _activeLocalConfigId = null;
+        if (_activeConfigSource == 'local_config') {
+          _activeConfigSource = 'jet_account';
+        }
+      }
+    });
+    await _persistLocalConfigsMeta();
+    _showToast('پروفایل شخصی حذف شد');
+  }
+
+  /// تبدیل لینک‌های share به ServerModel (همان مدل فعلی اپ)
+  List<ServerModel> _serverModelsFromShareRaw(String raw) {
+    final out = <ServerModel>[];
+    final re = RegExp(r'(?:vless|vmess|trojan|ss)://[^\s]+', caseSensitive: false);
+    for (final m in re.allMatches(raw)) {
+      final url = m.group(0)!.trim();
+      if (url.isEmpty) continue;
+      String name = 'سرور';
+      String host = '';
+      int port = 443;
+      String protocol = 'VPN';
+      try {
+        final lower = url.toLowerCase();
+        if (lower.startsWith('vmess://')) {
+          protocol = 'VMESS';
+          final b64 = url.substring(8);
+          var pad = b64;
+          while (pad.length % 4 != 0) {
+            pad += '=';
+          }
+          final dec = utf8.decode(base64Decode(pad.replaceAll('-', '+').replaceAll('_', '/')));
+          final j = jsonDecode(dec);
+          if (j is Map) {
+            name = '${j['ps'] ?? j['name'] ?? 'سرور VMess'}';
+            host = '${j['add'] ?? ''}';
+            port = int.tryParse('${j['port'] ?? 443}') ?? 443;
+          }
+        } else {
+          final parsed = Uri.parse(url);
+          protocol = (parsed.scheme).toUpperCase();
+          host = parsed.host;
+          port = parsed.hasPort ? parsed.port : 443;
+          if (parsed.fragment.isNotEmpty) {
+            name = Uri.decodeComponent(parsed.fragment);
+          }
+        }
+      } catch (_) {}
+      if (name.trim().isEmpty) name = host.isNotEmpty ? host : 'سرور';
+      try {
+        final parsedConfig = V2ray.parseFromURL(url).getFullConfiguration();
+        if (parsedConfig.trim().isEmpty) continue;
+      } catch (_) {
+        continue;
+      }
+      out.add(ServerModel(
+        name: name,
+        host: host,
+        port: port <= 0 ? 443 : port,
+        protocol: protocol,
+        config: url,
+      ));
+    }
+    return out;
+  }
+
+  Future<List<ServerModel>> _serverModelsFromSubscriptionUrl(String url) async {
+    final u = url.trim();
+    if (!u.toLowerCase().startsWith('https://')) {
+      throw Exception('فقط HTTPS');
+    }
+    final uri = Uri.parse(u);
+    if (uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+      throw Exception('آدرس اشتراک معتبر نیست');
+    }
+    final client = http.Client();
+    try {
+      var currentUri = uri;
+      http.StreamedResponse? response;
+      for (var redirect = 0; redirect <= 5; redirect++) {
+        if (currentUri.scheme.toLowerCase() != 'https' || currentUri.host.isEmpty) {
+          throw Exception('تغییر مسیر به آدرس غیر HTTPS مجاز نیست');
+        }
+        final req = http.Request('GET', currentUri)..followRedirects = false;
+        req.headers['User-Agent'] = _clientUserAgent();
+        req.headers['Accept'] = '*/*';
+        final streamed = await client.send(req).timeout(const Duration(seconds: 20));
+        if (streamed.statusCode >= 300 && streamed.statusCode < 400) {
+          final location = streamed.headers['location'];
+          await streamed.stream.drain<void>();
+          if (location == null || redirect == 5) {
+            throw Exception('تغییر مسیر اشتراک نامعتبر یا بیش از حد مجاز است');
+          }
+          currentUri = currentUri.resolve(location);
+          if (currentUri.scheme.toLowerCase() != 'https' || currentUri.host.isEmpty) {
+            throw Exception('تغییر مسیر به آدرس غیر HTTPS مجاز نیست');
+          }
+          continue;
+        }
+        response = streamed;
+        break;
+      }
+      if (response == null) throw Exception('دریافت اشتراک ناموفق بود');
+      final body = await response.stream.bytesToString().timeout(const Duration(seconds: 20));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('HTTP ${response.statusCode}');
+      }
+      var text = body.trim();
+      // ساب اغلب base64 است
+      if (!RegExp(r'(?:vless|vmess|trojan|ss)://', caseSensitive: false).hasMatch(text)) {
+        try {
+          var b64 = text.replaceAll(RegExp(r'\s'), '');
+          b64 = b64.replaceAll('-', '+').replaceAll('_', '/');
+          while (b64.length % 4 != 0) {
+            b64 += '=';
+          }
+          final dec = utf8.decode(base64Decode(b64));
+          if (dec.trim().isNotEmpty) text = dec;
+        } catch (_) {}
+      }
+      final servers = _serverModelsFromShareRaw(text);
+      if (servers.isEmpty) {
+        throw Exception('در پاسخ اشتراک لینک معتبری نبود');
+      }
+      return servers;
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<List<ServerModel>> _resolveLocalConfigServers(Map<String, dynamic> item) async {
+    final id = '${item['id']}';
+    final type = '${item['type'] ?? ''}';
+    final raw = await _readLocalRaw(id);
+    if (raw.trim().isEmpty) {
+      throw Exception('متن کانفیگ یافت نشد');
+    }
+    if (type == 'subscription_url' || raw.trim().toLowerCase().startsWith('https://')) {
+      final firstLine = raw.trim().split(RegExp(r'\r?\n')).first.trim();
+      return _serverModelsFromSubscriptionUrl(firstLine);
+    }
+    return _serverModelsFromShareRaw(raw);
+  }
+
+  /// اعمال پروفایل شخصی روی serverList — بدون تغییر منطق startV2Ray
+  Future<void> _applyLocalConfigProfile(Map<String, dynamic> item) async {
+    final id = '${item['id']}';
+    final name = '${item['name'] ?? ''}';
+    _showToast('در حال آماده‌سازی سرورها…', isError: false);
+    try {
+      final servers = await _resolveLocalConfigServers(item);
+      if (servers.isEmpty) {
+        _showToast('سروری از این پروفایل استخراج نشد', isError: true);
+        return;
+      }
+      // قطع اتصال قبلی قبل از سوئیچ منبع (مثل تعویض پروفایل JET)
+      _verifyGen++;
+      _recoveryGen++;
+      _userWantsConnected = false;
+      _weInitiatedStop = true;
+      _stopHealthWatch();
+      try {
+        await flutterV2ray.stopV2Ray();
+      } catch (_) {}
+
+      if (!mounted) return;
+      setState(() {
+        _activeConfigSource = 'local_config';
+        _activeLocalConfigId = id;
+        serverList = servers;
+        selectedServerIndex = 0;
+        activePing = -1;
+        _connectionVerified = false;
+        _uiForceDisconnected = true;
+        isConnecting = false;
+        // برای مهمان: userData محلی نگه دار
+        if (savedUser == null) {
+          userData = {
+            'ok': true,
+            'has_subscription': true,
+            'username': name.isNotEmpty ? name : 'local',
+            'status': 'local_profile',
+            'is_local_profile': true,
+            'can_claim_test': false,
+            'can_renew': false,
+            'total_gb': 0,
+            'remaining_gb': 0,
+            'expire_days': 0,
+            'servers_count': servers.length,
+          };
+          _guestLocalSession = true;
+        }
+      });
+      await _persistLocalConfigsMeta();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('guest_local_session', savedUser == null);
+      _showToast('«$name» اعمال شد · ${servers.length} سرور — از خانه وصل شوید');
+    } catch (e) {
+      debugPrint('applyLocalConfig: $e');
+      _showToast('اعمال ناموفق: $e', isError: true);
+    }
+  }
+
+  void _showAddLocalConfigSheet() {
+    final t = ui;
+    final nameCtrl = TextEditingController();
+    final rawCtrl = TextEditingController();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: t.sheet,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + MediaQuery.of(ctx).viewInsets.bottom),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40, height: 4,
+                      decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text('افزودن کانفیگ شخصی', textAlign: TextAlign.center,
+                      style: TextStyle(color: t.text, fontWeight: FontWeight.w900, fontSize: 16)),
+                  const SizedBox(height: 6),
+                  Text(
+                    'لینک اشتراک HTTPS یا یک/چند لینک vless · vmess · trojan · ss\nچند لینک در یک پروفایل = چند سرور زیرمجموعه',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: t.muted, fontSize: 12, height: 1.4),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: nameCtrl,
+                    style: TextStyle(color: t.text),
+                    decoration: InputDecoration(
+                      labelText: 'نام نمایشی (اختیاری)',
+                      labelStyle: TextStyle(color: t.muted),
+                      filled: true,
+                      fillColor: t.card,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: rawCtrl,
+                    style: TextStyle(color: t.text, fontSize: 12.5),
+                    minLines: 5,
+                    maxLines: 10,
+                    decoration: InputDecoration(
+                      labelText: 'متن کانفیگ یا لینک',
+                      alignLabelWithHint: true,
+                      labelStyle: TextStyle(color: t.muted),
+                      filled: true,
+                      fillColor: t.card,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: t.accent,
+                      foregroundColor: Colors.black,
+                      minimumSize: const Size(double.infinity, 48),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await _addLocalConfig(name: nameCtrl.text, raw: rawCtrl.text);
+                    },
+                    child: const Text('بررسی و ذخیره', style: TextStyle(fontWeight: FontWeight.w900)),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'متن کانفیگ در حافظه امن دستگاه ذخیره می‌شود · فقط HTTPS',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: t.muted, fontSize: 11),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _showRenameLocalConfigDialog(Map<String, dynamic> item) {
+    final t = ui;
+    final ctrl = TextEditingController(text: '${item['name'] ?? ''}');
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: t.sheet,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: const Text('تغییر نام پروفایل', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          content: TextField(
+            controller: ctrl,
+            style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(hintText: 'نام جدید', hintStyle: TextStyle(color: Colors.white38)),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('انصراف', style: TextStyle(color: Colors.grey))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: t.accent, foregroundColor: Colors.black),
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await _renameLocalConfig('${item['id']}', ctrl.text);
+              },
+              child: const Text('ذخیره'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMyConfigsTab(BuildContext context) {
     final t = ui;
     final pad = _idealHPad(context);
+    final hasJet = savedUser != null && savedPass != null;
+
     return SafeArea(
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: _idealContentMaxWidth(context)),
           child: ListView(
-            padding: EdgeInsets.fromLTRB(pad, 20, pad, 20),
+            padding: EdgeInsets.fromLTRB(pad, 14, pad, 24),
             children: [
-              Icon(Icons.hub_rounded, size: 48, color: t.accent.withOpacity(0.85)),
-              const SizedBox(height: 12),
+              Text('مدیریت کانفیگ', textAlign: TextAlign.center,
+                  style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 4),
               Text(
-                'کانفیگ‌های من',
+                'حساب jetvpn و کانفیگ‌های شخصی جدا از هم مدیریت می‌شوند',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w900),
+                style: TextStyle(color: t.muted, fontSize: 12, height: 1.35),
+              ),
+              const SizedBox(height: 16),
+
+              // ── بخش حساب JET ──
+              Row(
+                children: [
+                  Icon(Icons.verified_user_rounded, color: t.accent, size: 18),
+                  const SizedBox(width: 8),
+                  Text('حساب jetvpn', style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 14)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (hasJet)
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: t.card,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: t.accent.withOpacity(0.35)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              savedUser ?? '',
+                              style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 14),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: t.success.withOpacity(0.15),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text('حساب فعال', style: TextStyle(color: t.success, fontSize: 10, fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'سرورهای این حساب بعد از ورود از اینترنت دریافت می‌شوند. حذف نام کاربری ذخیره‌شده روی گوشی، اشتراک شما را از بین نمی‌برد.',
+                        style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.35),
+                      ),
+                      if (_activeConfigSource == 'local_config') ...[
+                        const SizedBox(height: 10),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: t.accent,
+                            foregroundColor: Colors.black,
+                            minimumSize: const Size(double.infinity, 42),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: _switchBackToJetAccountServers,
+                          icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                          label: const Text('بازگشت به سرورهای حساب jetvpn', style: TextStyle(fontWeight: FontWeight.w800)),
+                        ),
+                      ],
+                      if (serverList.isNotEmpty && _activeConfigSource == 'jet_account') ...[
+                        const SizedBox(height: 12),
+                        Text('سرورهای فعال حساب (${serverList.length})',
+                            style: TextStyle(color: t.text, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                        const SizedBox(height: 6),
+                        ...serverList.take(12).map((s) => Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: t.card.withOpacity(0.85),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: t.cardBorder),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.dns_rounded, size: 18, color: t.accent),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        s.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(color: t.text, fontSize: 12.5, fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                    Text(s.protocol, style: TextStyle(color: t.muted, fontSize: 10.5)),
+                                  ],
+                                ),
+                              ),
+                            )),
+                        if (serverList.length > 12)
+                          Text('و ${serverList.length - 12} سرور دیگر — در خانه ببینید',
+                              style: TextStyle(color: t.muted, fontSize: 11)),
+                      ] else if (_activeConfigSource == 'jet_account') ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'هنوز فهرستی اینجا نیست. از خانه دکمه بروزرسانی را بزنید یا یک‌بار وصل شوید تا سرورها بیایند.',
+                          style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.35),
+                        ),
+                      ],
+                      if (profiles.length > 1) ...[
+                        const SizedBox(height: 10),
+                        Text('پروفایل‌های ذخیره‌شده روی این گوشی: ${profiles.length}',
+                            style: TextStyle(color: t.muted, fontSize: 11)),
+                      ],
+                    ],
+                  ),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: t.card,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: t.cardBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('وارد حساب jetvpn نشده‌اید',
+                          style: TextStyle(color: t.text, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 6),
+                      Text(
+                        'برای خرید و تمدید باید وارد حساب شوید. با کانفیگ شخصی می‌توانید بدون حساب وصل شوید.',
+                        style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.35),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton(
+                        onPressed: _returnToLoginScreen,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: t.accent,
+                          side: BorderSide(color: t.accent.withOpacity(0.5)),
+                          minimumSize: const Size(double.infinity, 42),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        child: const Text('رفتن به صفحه ورود / ثبت‌نام'),
+                      ),
+                    ],
+                  ),
+                ),
+
+              const SizedBox(height: 20),
+
+              // ── بخش شخصی ──
+              Row(
+                children: [
+                  Icon(Icons.folder_shared_rounded, color: const Color(0xFFA78BFA), size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('کانفیگ‌های شخصی',
+                        style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 14)),
+                  ),
+                  Text('${_localConfigs.length}/$_kMaxLocalConfigs',
+                      style: TextStyle(color: t.muted, fontSize: 12)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'چند لینک را در یک پروفایل بگذارید تا همه با هم ذخیره شوند. با زدن «اعمال»، همان‌ها در خانه برای اتصال آماده می‌شوند.',
+                style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.35),
               ),
               const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-                decoration: BoxDecoration(
-                  color: t.card,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: t.accent.withOpacity(0.28)),
-                ),
-                child: Text(
-                  'به‌زودی می‌توانید لینک اشتراک یا کانفیگ شخصی را اینجا اضافه کنید و مدیریت کنید.\n\n'
-                  'فعلاً از ورود با نام کاربری JET یا اشتراک‌های همین حساب استفاده کنید.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.45),
+
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: _localConfigs.length >= _kMaxLocalConfigs
+                      ? () => _showToast('سقف $_kMaxLocalConfigs پروفایل پر است', isError: true)
+                      : _showAddLocalConfigSheet,
+                  child: Ink(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      gradient: LinearGradient(
+                        colors: [t.accent.withOpacity(0.9), const Color(0xFF7C3AED).withOpacity(0.85)],
+                      ),
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 14, horizontal: 14),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.add_circle_outline, color: Colors.white),
+                          SizedBox(width: 8),
+                          Text('افزودن کانفیگ شخصی',
+                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14)),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 14),
-              if (savedUser != null)
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: t.accent,
-                    side: BorderSide(color: t.accent.withOpacity(0.5)),
-                    minimumSize: const Size(double.infinity, 46),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              const SizedBox(height: 12),
+
+              if (_localConfigs.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Text(
+                    'هنوز چیزی اضافه نکرده‌اید.\nلینک اشتراک (https) یا لینک‌های vless / vmess / trojan / ss را وارد کنید.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.45),
                   ),
-                  onPressed: _showProfilesSheet,
-                  icon: const Icon(Icons.people_alt_rounded, size: 18),
-                  label: const Text('مدیریت اشتراک‌های همین حساب', style: TextStyle(fontWeight: FontWeight.bold)),
+                )
+              else
+                ..._localConfigs.map((item) {
+                  final id = '${item['id']}';
+                  final name = '${item['name'] ?? 'بدون نام'}';
+                  final type = '${item['type'] ?? ''}';
+                  final linkCount = item['link_count'] is int
+                      ? item['link_count'] as int
+                      : int.tryParse('${item['link_count'] ?? 1}') ?? 1;
+                  final typeLabel = type == 'subscription_url'
+                      ? 'لینک اشتراک'
+                      : (type == 'share_links' ? 'لینک سرور' : type);
+                  final meta = type == 'share_links'
+                      ? '$typeLabel · $linkCount سرور'
+                      : typeLabel;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+                      decoration: BoxDecoration(
+                        color: t.card,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: t.cardBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            type == 'subscription_url' ? Icons.link_rounded : Icons.dns_rounded,
+                            color: const Color(0xFFA78BFA),
+                            size: 22,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(name,
+                                    style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 13.5)),
+                                const SizedBox(height: 3),
+                                Text(meta, style: TextStyle(color: t.muted, fontSize: 11.5)),
+                              ],
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => _applyLocalConfigProfile(item),
+                            child: Text(
+                              (_activeLocalConfigId == id && _activeConfigSource == 'local_config')
+                                  ? 'اعمال‌شده'
+                                  : 'اعمال',
+                              style: TextStyle(
+                                color: (_activeLocalConfigId == id && _activeConfigSource == 'local_config')
+                                    ? t.success
+                                    : t.accent,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'تغییر نام',
+                            onPressed: () => _showRenameLocalConfigDialog(item),
+                            icon: Icon(Icons.edit_outlined, color: t.muted, size: 20),
+                          ),
+                          IconButton(
+                            tooltip: 'حذف',
+                            onPressed: () async {
+                              final ok = await showDialog<bool>(
+                                context: context,
+                                builder: (ctx) => Directionality(
+                                  textDirection: TextDirection.rtl,
+                                  child: AlertDialog(
+                                    backgroundColor: t.sheet,
+                                    title: const Text('حذف پروفایل شخصی؟', style: TextStyle(color: Colors.white)),
+                                    content: Text(
+                                      '«$name» فقط از این گوشی حذف می‌شود و به حساب JET ربطی ندارد.',
+                                      style: const TextStyle(color: Colors.white70, height: 1.4),
+                                    ),
+                                    actions: [
+                                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+                                      ElevatedButton(
+                                        style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+                                        onPressed: () => Navigator.pop(ctx, true),
+                                        child: const Text('حذف'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                              if (ok == true) await _deleteLocalConfig(id);
+                            },
+                            icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 20),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              const SizedBox(height: 18),
+              if (_guestLocalSession || savedUser == null)
+                TextButton.icon(
+                  onPressed: _returnToLoginScreen,
+                  icon: Icon(Icons.logout_rounded, color: t.muted, size: 18),
+                  label: Text('خروج و بازگشت به صفحه ورود', style: TextStyle(color: t.muted, fontSize: 12.5)),
                 ),
             ],
           ),
@@ -10498,6 +11671,24 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               onPressed: () => setState(() => _authGate = 'register'),
               child: const Text('حساب ندارم — ثبت‌نام', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFA78BFA),
+                minimumSize: const Size(double.infinity, 50),
+                side: const BorderSide(color: Color(0xFFA78BFA), width: 1.2),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
+              onPressed: () => _enterGuestLocalSession(),
+              icon: const Icon(Icons.hub_outlined, size: 20),
+              label: const Text('ورود با کانفیگ شخصی', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'بدون ساخت حساب هم می‌توانید لینک یا کانفیگ خودتان را اضافه کنید و وصل شوید.\nخرید و تمدید اشتراک فقط با حساب jetvpn انجام می‌شود.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.4),
+            ),
             const SizedBox(height: 16),
             TextButton.icon(
               onPressed: _openSupportTicketsSheet,
@@ -10770,6 +11961,37 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               ),
             ],
           ),
+          const SizedBox(height: 6),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: t.card,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: (_activeConfigSource == 'local_config' ? const Color(0xFFA78BFA) : t.accent).withOpacity(0.3),
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  _activeConfigSource == 'local_config' ? Icons.folder_shared_rounded : Icons.verified_user_rounded,
+                  size: 14,
+                  color: _activeConfigSource == 'local_config' ? const Color(0xFFA78BFA) : t.accent,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  _activeConfigSource == 'local_config' ? 'منبع اتصال: کانفیگ شخصی' : 'منبع اتصال: حساب JET',
+                  style: TextStyle(
+                    color: _activeConfigSource == 'local_config' ? const Color(0xFFC4B5FD) : t.accent,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
           SizedBox(height: jet ? 3 : 5),
           _buildSubscriptionOverviewCard(),
           SizedBox(height: jet ? 2 : 4),
@@ -10836,13 +12058,21 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                     ),
                   ),
                   IconButton(
-                    tooltip: 'بروزرسانی اشتراک',
-                    onPressed: () {
-                      if (savedUser != null && savedPass != null) {
-                        _fetchUserData(savedUser!, savedPass!, isManualRefresh: true);
-                      }
-                    },
-                    icon: Icon(Icons.sync_rounded, color: t.success, size: 20),
+                    tooltip: _activeConfigSource == 'local_config'
+                        ? 'برای بروزرسانی حساب، به منبع JET برگردید'
+                        : 'بروزرسانی اشتراک',
+                    onPressed: _activeConfigSource == 'local_config'
+                        ? null
+                        : () {
+                            if (savedUser != null && savedPass != null) {
+                              _fetchUserData(savedUser!, savedPass!, isManualRefresh: true);
+                            }
+                          },
+                    icon: Icon(
+                      Icons.sync_rounded,
+                      color: _activeConfigSource == 'local_config' ? t.muted : t.success,
+                      size: 20,
+                    ),
                   ),
                 ],
               ),

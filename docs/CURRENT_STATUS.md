@@ -391,3 +391,15 @@ The project/repository task namespace scan now owns both `os.scandir` iterators 
 
 - App source/version: `lib/main.dart` blob `1436d7590392a803c6ff9d8d931b5174a32cadeb`; JET VPN `2.6.12+312` (Phase 0 staged in PR #204; test-only, not merged).
 - Source metrics: 11,655 lines / 475,899 UTF-8 bytes / 452,753 Unicode code points.
+
+
+## Latest validation intake — JET VPN 2.6.13+313 Phase 1 (2026-12-13)
+
+- Release Center source: `app-release-center/inbox/jet-vpn/drop` (`main.dart` + `pubspec.yaml`).
+- Validation branch: `test/jet-vpn-2.6.13-phase1-20261213`, based on user-tested Phase 0 head `cd0faee7b253c510042bf3787bdbbe155f9b2ca8`.
+- App version: `2.6.13+313`; source blob: `3c7483bba1e57486979d65d47af6dbcea715d530`.
+- Source metrics: 11,987 lines / 489,080 UTF-8 bytes / 465,235 Unicode code points.
+- Phase 1: VLESS/VMess/Trojan/Shadowsocks share-link parsing, HTTPS subscription retrieval, conversion to `ServerModel`, and applying local profiles to the existing server list.
+- Defensive corrections: preserve legacy raw data if secure-storage migration fails; reject HTTP redirects from HTTPS subscriptions; validate links with the V2Ray URL parser; isolate local-profile recovery from JET account server refresh; clear guest mode and active-local marker after successful JET login.
+- No merge, production release, API, bot, payment, or V2Ray core changes.
+- CI and on-device behavior remain unverified until validation completes and the APK is tested.

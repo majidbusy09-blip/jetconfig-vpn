@@ -423,3 +423,13 @@ The project/repository task namespace scan now owns both `os.scandir` iterators 
 - Preserved Phase 1 safeguards: secure-storage migration data-loss guard, HTTPS redirect enforcement, V2Ray URL parser validation, local/account cache isolation, and guest-to-JET source transition.
 - No V2Ray core, tunnel mode, API, bot, payment, or production release changes.
 - This branch is test-only. CI validation and device-level connection behavior remain to be verified.
+
+
+## Latest submitted application snapshot — JET VPN 2.6.15+315 (Phase 3 test)
+
+- Source branch: `test/jet-vpn-2.6.15-phase3-20261213`; PR #207 is open and not merged.
+- Submitted source imported from Release Center: `main.dart` blob `3b97447ec7585204f9e482854c3d321aa9d2139e`; `pubspec.yaml` version `2.6.15+315`.
+- Source metrics: 12,529 lines / 515,977 UTF-8 bytes / 490,799 Unicode code points.
+- Phase 3 scope in this submission: saved JET account profile listing and activation, username/subscription URL copy, expandable account server list, guest local-session shell, and explicit logout/return-to-login flow.
+- Phase 0–2 behavior is carried forward from the Phase 2 validation branch. Device validation is pending; CI success is not yet established.
+- No merge, public release, backend, bot, payment, or server change is included.

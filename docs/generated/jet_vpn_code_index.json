@@ -4,10 +4,10 @@
   "analysis_mode": "lexical",
   "source": {
     "path": "lib/main.dart",
-    "git_blob_sha": "3c7483bba1e57486979d65d47af6dbcea715d530",
-    "utf8_bytes": 489080,
-    "unicode_code_points": 465235,
-    "lines": 11987
+    "git_blob_sha": "6a35dc6de7cf99d7a42b83cb453ee22a0956a930",
+    "utf8_bytes": 489081,
+    "unicode_code_points": 465236,
+    "lines": 11986
   },
   "imports": [
     {
@@ -2577,128 +2577,134 @@
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11334,
+      "line": 11333,
       "reference_count": 216
     },
     {
       "kind": "callable",
       "name": "SingleChildScrollView",
-      "line": 11382,
+      "line": 11381,
       "reference_count": 6
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11398,
+      "line": 11397,
       "reference_count": 216
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11403,
+      "line": 11402,
       "reference_count": 216
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11420,
+      "line": 11419,
       "reference_count": 216
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11447,
+      "line": 11446,
       "reference_count": 216
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11465,
+      "line": 11464,
       "reference_count": 216
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11472,
+      "line": 11471,
       "reference_count": 216
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11508,
+      "line": 11507,
       "reference_count": 216
     },
     {
       "kind": "callable",
       "name": "_buildDashboardView",
-      "line": 11526,
+      "line": 11525,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "LayoutBuilder",
-      "line": 11540,
+      "line": 11539,
       "reference_count": 1
     },
     {
       "kind": "callable",
       "name": "SingleChildScrollView",
-      "line": 11543,
+      "line": 11542,
       "reference_count": 6
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11711,
+      "line": 11710,
       "reference_count": 216
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11729,
+      "line": 11728,
       "reference_count": 216
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11740,
+      "line": 11739,
       "reference_count": 216
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11809,
+      "line": 11808,
       "reference_count": 216
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11906,
+      "line": 11905,
       "reference_count": 216
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11911,
+      "line": 11910,
       "reference_count": 216
     },
     {
       "kind": "callable",
       "name": "_dashCardDeco",
-      "line": 11921,
+      "line": 11920,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "BoxDecoration",
-      "line": 11924,
+      "line": 11923,
       "reference_count": 79
     },
     {
       "kind": "callable",
       "name": "BoxDecoration",
-      "line": 11932,
+      "line": 11931,
       "reference_count": 79
+    },
+    {
+      "kind": "callable",
+      "name": "Color",
+      "line": 11938,
+      "reference_count": 218
     },
     {
       "kind": "callable",
@@ -2708,32 +2714,26 @@
     },
     {
       "kind": "callable",
-      "name": "Color",
-      "line": 11940,
-      "reference_count": 218
-    },
-    {
-      "kind": "callable",
       "name": "_buildCompactBadge",
-      "line": 11961,
+      "line": 11960,
       "reference_count": 1
     },
     {
       "kind": "callable",
       "name": "Column",
-      "line": 11963,
+      "line": 11962,
       "reference_count": 56
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11975,
+      "line": 11974,
       "reference_count": 216
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11977,
+      "line": 11976,
       "reference_count": 216
     }
   ],

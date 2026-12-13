@@ -386,3 +386,8 @@ The project/repository task namespace scan now owns both `os.scandir` iterators 
 - Live Hesabgar main is `11d44f24ad0cf2ba5ab9a278adeb532a35c677a6`, repository ID `1423683236`. All five required memory documents and `pubspec.lock` are tracked on that exact revision.
 - Target validation run `45748004622` passed with Flutter 3.27.4 / Dart 3.6.2, static analysis, and 74 tests. Project-bound source-index generation and Task Intelligence smoke tests passed inside CI.
 - Current readiness is `NEEDS_REVIEW`, with no hard blockers and one material runtime gate: central handoff still does not automatically provision/retrieve the exact project/revision-bound source index. Keep Hesabgar lifecycle `registered`, `source_index.strategy=none`, app version `1.0.9+10`; no app source was changed.
+
+## Latest application source fingerprint — 2026-12-13
+
+- App source/version: `lib/main.dart` blob `1436d7590392a803c6ff9d8d931b5174a32cadeb`; JET VPN `2.6.12+312` (Phase 0 staged in PR #204; test-only, not merged).
+- Source metrics: 11,655 lines / 475,899 UTF-8 bytes / 452,753 Unicode code points.

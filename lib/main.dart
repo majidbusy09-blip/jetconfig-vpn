@@ -25,8 +25,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.14';
-const int appVersionCode = 314;
+const String appVersion = 'v2.6.15';
+const int appVersionCode = 315;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -660,8 +660,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   /// منبع فعال اتصال: jet_account | local_config
   String _activeConfigSource = 'jet_account';
   String? _activeLocalConfigId;
-  /// ورود بدون حساب JET (مسیر کانفیگ شخصی)
+  /// ورود بدون حساب jetvpn (مسیر کانفیگ شخصی) — فقط در حافظه نشست؛ با بستن اپ پاک می‌شود
   bool _guestLocalSession = false;
+  /// باز/بسته بودن فهرست سرورهای حساب در تب کانفیگ من
+  bool _jetServersExpanded = false;
   static const FlutterSecureStorage _secureStore = FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
@@ -2817,7 +2819,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     final prefs = await SharedPreferences.getInstance();
     await _loadProfilesFromPrefs(prefs);
     await _loadLocalConfigsFromPrefs(prefs);
-    _guestLocalSession = prefs.getBool('guest_local_session') ?? false;
+    // نشست مهمان عمداً پایدار نیست تا بعد از بستن اپ دوباره صفحه ورود بیاید
+    await prefs.setBool('guest_local_session', false);
+    _guestLocalSession = false;
     final user = prefs.getString('saved_username');
     final pass = prefs.getString('saved_password') ?? '';
     String savedTunnel = prefs.getString('pref_tunnel_mode') ?? '';
@@ -2903,20 +2907,6 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           _userController.text = user;
           _passController.text = pass;
           _guestLocalSession = false;
-        } else if (_guestLocalSession) {
-          // جلوگیری از صفحه سفید بعد از بستن اپ در حالت کانفیگ شخصی
-          userData ??= {
-            'ok': true,
-            'has_subscription': false,
-            'username': 'local',
-            'status': 'local_profile',
-            'is_local_profile': true,
-            'can_claim_test': false,
-            'can_renew': false,
-            'total_gb': 0,
-            'remaining_gb': 0,
-            'expire_days': 0,
-          };
         }
         if (cachedUser != null && (user != null && user.isNotEmpty)) {
           userData = cachedUser;
@@ -9686,44 +9676,162 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                           label: const Text('بازگشت به سرورهای حساب jetvpn', style: TextStyle(fontWeight: FontWeight.w800)),
                         ),
                       ],
-                      if (serverList.isNotEmpty && _activeConfigSource == 'jet_account') ...[
+                      // اشتراک‌های ذخیره‌شده روی گوشی — اعمال / کپی
+                      if (profiles.isNotEmpty) ...[
                         const SizedBox(height: 12),
-                        Text('سرورهای فعال حساب (${serverList.length})',
-                            style: TextStyle(color: t.text, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                        Text(
+                          'اشتراک‌های ذخیره‌شده (${profiles.length})',
+                          style: TextStyle(color: t.text, fontWeight: FontWeight.w700, fontSize: 12.5),
+                        ),
                         const SizedBox(height: 6),
-                        ...serverList.take(12).map((s) => Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                decoration: BoxDecoration(
-                                  color: t.card.withOpacity(0.85),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: t.cardBorder),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.dns_rounded, size: 18, color: t.accent),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        s.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(color: t.text, fontSize: 12.5, fontWeight: FontWeight.w600),
-                                      ),
-                                    ),
-                                    Text(s.protocol, style: TextStyle(color: t.muted, fontSize: 10.5)),
-                                  ],
+                        ...profiles.map((pr) {
+                          final u = pr['username'] ?? '';
+                          final label = (pr['label'] ?? u).toString();
+                          final isActive = savedUser != null && savedUser == u && _activeConfigSource == 'jet_account';
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                              decoration: BoxDecoration(
+                                color: t.card.withOpacity(0.9),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isActive ? t.accent.withOpacity(0.55) : t.cardBorder,
                                 ),
                               ),
-                            )),
-                        if (serverList.length > 12)
-                          Text('و ${serverList.length - 12} سرور دیگر — در خانه ببینید',
-                              style: TextStyle(color: t.muted, fontSize: 11)),
-                      ] else if (_activeConfigSource == 'jet_account') ...[
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    isActive ? Icons.check_circle_rounded : Icons.person_outline_rounded,
+                                    size: 20,
+                                    color: isActive ? t.success : t.muted,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(label, style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 13)),
+                                        Text(u, style: TextStyle(color: t.muted, fontSize: 11)),
+                                      ],
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: isActive
+                                        ? null
+                                        : () async {
+                                            final pw = pr['password'] ?? '';
+                                            if (u.isEmpty || pw.isEmpty) return;
+                                            await _activateProfile(u, pw, fetch: true);
+                                            if (mounted) {
+                                              setState(() {
+                                                _activeConfigSource = 'jet_account';
+                                                _activeLocalConfigId = null;
+                                              });
+                                            }
+                                            await _persistLocalConfigsMeta();
+                                            _showToast('اشتراک «$label» فعال شد');
+                                          },
+                                    child: Text(
+                                      isActive ? 'فعال' : 'اعمال',
+                                      style: TextStyle(
+                                        color: isActive ? t.success : t.accent,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'کپی نام کاربری',
+                                    onPressed: () async {
+                                      await Clipboard.setData(ClipboardData(text: u));
+                                      _showToast('نام کاربری کپی شد');
+                                    },
+                                    icon: Icon(Icons.copy_rounded, size: 18, color: t.muted),
+                                  ),
+                                  if (isActive)
+                                    IconButton(
+                                      tooltip: 'کپی لینک اشتراک',
+                                      onPressed: () async {
+                                        final sub = '${userData?['subscription_url'] ?? userData?['sub_link'] ?? ''}'.trim();
+                                        if (sub.isEmpty) {
+                                          _showToast('لینک اشتراک در دسترس نیست', isError: true);
+                                          return;
+                                        }
+                                        await Clipboard.setData(ClipboardData(text: sub));
+                                        _showToast('لینک اشتراک کپی شد');
+                                      },
+                                      icon: Icon(Icons.share_rounded, size: 18, color: t.accent),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                      ],
+                      // فهرست سرورهای حساب فعال — کشویی
+                      if (serverList.isNotEmpty && _activeConfigSource == 'jet_account') ...[
+                        const SizedBox(height: 8),
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => setState(() => _jetServersExpanded = !_jetServersExpanded),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    _jetServersExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                                    color: t.accent,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      'سرورهای این اشتراک (${serverList.length})',
+                                      style: TextStyle(color: t.text, fontWeight: FontWeight.w700, fontSize: 12.5),
+                                    ),
+                                  ),
+                                  Text(
+                                    _jetServersExpanded ? 'بستن' : 'نمایش',
+                                    style: TextStyle(color: t.muted, fontSize: 11.5),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (_jetServersExpanded)
+                          ...serverList.map((s) => Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: t.card.withOpacity(0.85),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: t.cardBorder),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(Icons.dns_rounded, size: 18, color: t.accent),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          s.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(color: t.text, fontSize: 12.5, fontWeight: FontWeight.w600),
+                                        ),
+                                      ),
+                                      Text(s.protocol, style: TextStyle(color: t.muted, fontSize: 10.5)),
+                                    ],
+                                  ),
+                                ),
+                              )),
+                      ] else if (_activeConfigSource == 'jet_account' && savedUser != null) ...[
                         const SizedBox(height: 8),
                         Text(
-                          'هنوز فهرستی اینجا نیست. از خانه دکمه بروزرسانی را بزنید یا یک‌بار وصل شوید تا سرورها بیایند.',
+                          'برای دیدن سرورها از خانه بروزرسانی را بزنید.',
                           style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.35),
                         ),
                       ],
@@ -9942,8 +10050,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
   Widget _buildPhaseABottomBar(BuildContext context) {
     final t = ui;
-    final loggedIn = savedUser != null && userData != null;
-    if (!loggedIn) return const SizedBox.shrink();
+    final inAppShell = (savedUser != null && userData != null) || _guestLocalSession;
+    if (!inAppShell) return const SizedBox.shrink();
 
     Widget item({
       required int index,
@@ -10184,7 +10292,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   @override
   Widget build(BuildContext context) {
     final t = ui;
-    final loggedIn = savedUser != null && userData != null;
+    final inAppShell = (savedUser != null && userData != null) || _guestLocalSession;
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -10218,7 +10326,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             _buildMainBody(context),
           ],
         ),
-        bottomNavigationBar: loggedIn ? _buildPhaseABottomBar(context) : null,
+        // مهمان کانفیگ شخصی هم نوار پایین را می‌بیند (خانه / فروشگاه / …)
+        bottomNavigationBar: inAppShell ? _buildPhaseABottomBar(context) : null,
       ),
     );
   }
@@ -11600,6 +11709,41 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
                       ),
+                      const SizedBox(height: 14),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          Navigator.pop(ctx);
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (dCtx) => Directionality(
+                              textDirection: TextDirection.rtl,
+                              child: AlertDialog(
+                                backgroundColor: ui.sheet,
+                                title: const Text('خروج از حساب؟', style: TextStyle(color: Colors.white)),
+                                content: const Text(
+                                  'از حساب یا کانفیگ فعلی خارج می‌شوید و به صفحه ورود برمی‌گردید. اشتراک‌های ذخیره‌شده روی گوشی پاک نمی‌شوند.',
+                                  style: TextStyle(color: Colors.white70, height: 1.4),
+                                ),
+                                actions: [
+                                  TextButton(onPressed: () => Navigator.pop(dCtx, false), child: const Text('انصراف')),
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+                                    onPressed: () => Navigator.pop(dCtx, true),
+                                    child: const Text('خروج'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                          if (ok == true) await _returnToLoginScreen();
+                        },
+                        icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
+                        label: const Text('خروج از حساب / بازگشت به ورود', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w700)),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: Colors.redAccent, width: 1),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                      ),
                       const SizedBox(height: 10),
                       Text(
                         'تغییرات بلافاصله ذخیره می‌شوند.',
@@ -11982,7 +12126,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  _activeConfigSource == 'local_config' ? 'منبع اتصال: کانفیگ شخصی' : 'منبع اتصال: حساب JET',
+                  _activeConfigSource == 'local_config' ? 'منبع اتصال: کانفیگ شخصی' : 'منبع اتصال: حساب jetvpn',
                   style: TextStyle(
                     color: _activeConfigSource == 'local_config' ? const Color(0xFFC4B5FD) : t.accent,
                     fontSize: 11.5,

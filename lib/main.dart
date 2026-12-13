@@ -25,8 +25,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.13';
-const int appVersionCode = 313;
+const String appVersion = 'v2.6.14';
+const int appVersionCode = 314;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -2268,6 +2268,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
   /// کارت‌های خرید/تمدید روی داشبورد فقط وقتی لازم است
   bool _showDashboardShopCards() {
+    if (_activeConfigSource == 'local_config') return false;
     if (userData == null) return false;
     if (!_hasActiveSubscription()) return true; // کاربر بدون اشتراک / منقضی
     if (userData?['is_test_service'] == true || _isTestUsername(userData)) return true;
@@ -2729,6 +2730,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     _mainTabIndex = 0;
     await prefs.remove('saved_username');
     await prefs.remove('saved_password');
+    await prefs.setBool('guest_local_session', false);
     await prefs.remove('last_server_id');
     await prefs.remove('last_server_config');
     await prefs.remove('last_server_name');
@@ -2749,6 +2751,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       setState(() {
         savedUser = null;
         savedPass = null;
+        _guestLocalSession = false;
+        _activeConfigSource = 'jet_account';
+        _activeLocalConfigId = null;
         userData = null;
         serverList.clear();
         selectedServerIndex = 0;
@@ -2758,7 +2763,12 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         isConnecting = false;
         _userWantsConnected = false;
         _isRecovering = false;
+        _authGate = 'choose';
       });
+    } else {
+      _guestLocalSession = false;
+      _activeConfigSource = 'jet_account';
+      _activeLocalConfigId = null;
     }
   }
 
@@ -2892,8 +2902,23 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           savedPass = pass;
           _userController.text = user;
           _passController.text = pass;
+          _guestLocalSession = false;
+        } else if (_guestLocalSession) {
+          // جلوگیری از صفحه سفید بعد از بستن اپ در حالت کانفیگ شخصی
+          userData ??= {
+            'ok': true,
+            'has_subscription': false,
+            'username': 'local',
+            'status': 'local_profile',
+            'is_local_profile': true,
+            'can_claim_test': false,
+            'can_renew': false,
+            'total_gb': 0,
+            'remaining_gb': 0,
+            'expire_days': 0,
+          };
         }
-        if (cachedUser != null) {
+        if (cachedUser != null && (user != null && user.isNotEmpty)) {
           userData = cachedUser;
           if (cachedServers.isNotEmpty) {
             serverList = cachedServers;
@@ -2903,7 +2928,12 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       });
     }
 
-    if (user != null && user.isNotEmpty && pass.isNotEmpty) {
+    if (_activeConfigSource == 'local_config') {
+      await _restoreLocalConfigAfterLoad(prefs);
+    }
+
+    if (user != null && user.isNotEmpty && pass.isNotEmpty &&
+        _activeConfigSource != 'local_config') {
       final hasCache = cachedUser != null && cachedServers.isNotEmpty;
       // بروزرسانی خودکار فقط اگر تنظیم روشن باشد یا کش نداشته باشیم
       if (prefAutoRefresh || !hasCache) {
@@ -2917,6 +2947,75 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         // فقط پینگ بدون فراخوانی API
         _pingAllServers(allowFallbackSwitch: false);
       }
+    }
+  }
+
+  Future<void> _restoreLocalConfigAfterLoad(SharedPreferences prefs) async {
+    final id = _activeLocalConfigId;
+    Map<String, dynamic>? active;
+    if (id != null && id.isNotEmpty) {
+      for (final item in _localConfigs) {
+        if ('${item['id']}' == id) {
+          active = item;
+          break;
+        }
+      }
+    }
+    if (active == null) {
+      await prefs.setBool(_kWantConnectedPref, false);
+      _userWantsConnected = false;
+      if (mounted) {
+        setState(() {
+          serverList = [];
+          selectedServerIndex = 0;
+          activePing = -1;
+          isConnecting = false;
+          _connectionVerified = false;
+        });
+        _showToast('پروفایل محلی قبلی پیدا نشد؛ از تب کانفیگ من دوباره آن را اعمال کنید', isError: true);
+      }
+      return;
+    }
+    try {
+      final servers = await _resolveLocalConfigServers(active);
+      if (servers.isEmpty) throw Exception('پروفایل سروری ندارد');
+      if (!mounted) return;
+      setState(() {
+        serverList = servers;
+        selectedServerIndex = 0;
+        activePing = -1;
+        _connectionVerified = false;
+        if (_guestLocalSession || userData == null) {
+          userData = {
+            'ok': true,
+            'has_subscription': false,
+            'username': '${active!['name'] ?? 'local'}',
+            'status': 'local_profile',
+            'is_local_profile': true,
+            'can_claim_test': false,
+            'can_renew': false,
+            'total_gb': 0,
+            'remaining_gb': 0,
+            'expire_days': 0,
+            'servers_count': servers.length,
+          };
+        }
+      });
+      _connLog('restored local profile id=$id servers=${servers.length}');
+    } catch (e) {
+      await prefs.setBool(_kWantConnectedPref, false);
+      _userWantsConnected = false;
+      if (mounted) {
+        setState(() {
+          serverList = [];
+          selectedServerIndex = 0;
+          activePing = -1;
+          isConnecting = false;
+          _connectionVerified = false;
+        });
+        _showToast('بازیابی کانفیگ شخصی ناموفق بود؛ پروفایل را دوباره اعمال کنید', isError: true);
+      }
+      debugPrint('restoreLocalConfigAfterLoad: $e');
     }
   }
 
@@ -4140,6 +4239,33 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         } else {
           _startHealthWatch(slow: true);
         }
+      } else if (_activeConfigSource == 'local_config') {
+        if (mounted) {
+          setState(() {
+            isConnecting = true;
+            _connectionVerified = false;
+            _uiForceDisconnected = false;
+          });
+        }
+        _startNativeStopPoll();
+        final gen = ++_recoveryGen;
+        final started = await _startCoreOnIndex(
+          selectedServerIndex.clamp(0, serverList.length - 1),
+          recoveryGen: gen,
+        );
+        if (started && await _waitUntilVerified(gen, seconds: 12)) {
+          _connLog('local manual cold restore verified');
+          return;
+        }
+        if (!mounted || gen != _recoveryGen) return;
+        _userWantsConnected = false;
+        await _persistWantConnected(false);
+        setState(() {
+          isConnecting = false;
+          _connectionVerified = false;
+          _uiForceDisconnected = true;
+        });
+        _showToast('اتصال خودکار پروفایل شخصی برقرار نشد؛ دوباره اتصال را بزنید', isError: true);
       }
     } catch (e) {
       _connLog('restore want err: $e');
@@ -4364,6 +4490,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
 
   Future<void> _claimFreeTest() async {
+    if (_activeConfigSource == 'local_config') {
+      _showToast('برای دریافت تست، ابتدا به سرورهای حساب JET برگردید', isError: true);
+      return;
+    }
     final u = savedUser;
     final pw = savedPass;
     if (u == null || pw == null) {
@@ -4508,6 +4638,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   Future<void> _openRenewPlans() async {
+    if (_activeConfigSource == 'local_config') {
+      _showToast('برای تمدید، ابتدا به سرورهای حساب JET برگردید', isError: true);
+      return;
+    }
     final u = savedUser;
     final pw = savedPass;
     if (u == null || pw == null) {
@@ -4658,6 +4792,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
 
   Future<void> _openShopCenter({bool preferRenew = false}) async {
+    if (_activeConfigSource == 'local_config') {
+      _showToast('فروشگاه فقط در حالت حساب JET فعال است', isError: true);
+      return;
+    }
     if (userData == null || savedUser == null) {
       _showToast('ابتدا وارد حساب شوید');
       return;
@@ -5120,6 +5258,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   Future<void> _openPurchasePlans() async {
+    if (_activeConfigSource == 'local_config') {
+      _showToast('برای خرید، ابتدا به سرورهای حساب JET برگردید', isError: true);
+      return;
+    }
     if (savedUser == null || savedPass == null) {
       _showToast('ابتدا وارد حساب شوید');
       return;
@@ -5273,6 +5415,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   Future<void> _createInvoiceAndPay(String planKey, {String actionType = 'new'}) async {
+    if (_activeConfigSource == 'local_config') {
+      _showToast('پرداخت در حالت کانفیگ شخصی غیرفعال است', isError: true);
+      return;
+    }
     final u = savedUser;
     final pw = savedPass;
     if (u == null || pw == null) return;
@@ -5400,8 +5546,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         final data = json.decode(res.body);
         if (data['ok'] == true) {
           final prefs = await SharedPreferences.getInstance();
-          final leaveGuestSession = savedUser == null || _guestLocalSession;
-          if (!silentBackground && leaveGuestSession) {
+          final leaveLocalSource = !silentBackground &&
+              (_guestLocalSession || savedUser == null || _activeConfigSource == 'local_config');
+          final preserveLocalServers = silentBackground && _activeConfigSource == 'local_config';
+          if (leaveLocalSource) {
             await prefs.setBool('guest_local_session', false);
             await prefs.setString('active_config_source', 'jet_account');
             await prefs.remove('active_local_config_id');
@@ -5433,14 +5581,16 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               userData = Map<String, dynamic>.from(data as Map);
               savedUser = username;
               savedPass = password;
-              if (!silentBackground && leaveGuestSession) {
+              if (leaveLocalSource) {
                 _guestLocalSession = false;
                 _activeConfigSource = 'jet_account';
                 _activeLocalConfigId = null;
               }
-              serverList = parsed;
-              selectedServerIndex =
-                  parsed.isEmpty ? 0 : restoreIdx.clamp(0, parsed.length - 1);
+              if (!preserveLocalServers) {
+                serverList = parsed;
+                selectedServerIndex =
+                    parsed.isEmpty ? 0 : restoreIdx.clamp(0, parsed.length - 1);
+              }
             });
           }
 
@@ -6046,7 +6196,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         return;
       }
 
-      // ۳) یک‌بار رفرش اشتراک (قطعی کامل) سپس آخرین تلاش
+      // ۳) رفرش اشتراک فقط برای منبع حساب JET
       if (!mounted || gen != _recoveryGen || !_userWantsConnected) return;
       if (_activeConfigSource != 'local_config' && savedUser != null && savedPass != null) {
         await _fetchUserData(
@@ -6222,7 +6372,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       }
       try {
         // اگر لیست خالی است اول رفرش کن
-        if (serverList.isEmpty && savedUser != null && savedPass != null) {
+        if (serverList.isEmpty && _activeConfigSource != 'local_config' && savedUser != null && savedPass != null) {
           await _fetchUserData(
             savedUser!,
             savedPass!,
@@ -6249,7 +6399,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         var hasAlive = serverList.any((s) => s.ping > 0);
 
         // هیچ سرور زنده‌ای نیست → یک‌بار بروزرسانی اشتراک و تلاش مجدد
-        if (!hasAlive && savedUser != null && savedPass != null) {
+        if (!hasAlive && _activeConfigSource != 'local_config' && savedUser != null && savedPass != null) {
           debugPrint('smart connect: no alive servers → refresh subscription');
           await _fetchUserData(
             savedUser!,
@@ -6627,6 +6777,44 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   /// کارت وضعیت اشتراک + نوار مصرف (ترافیک جلسه کنار دکمه اتصال است)
   Widget _buildSubscriptionOverviewCard() {
     final t = ui;
+    if (_activeConfigSource == 'local_config') {
+      String profileName = 'کانفیگ شخصی';
+      for (final item in _localConfigs) {
+        if ('${item['id']}' == _activeLocalConfigId) {
+          final name = '${item['name'] ?? ''}'.trim();
+          if (name.isNotEmpty) profileName = name;
+          break;
+        }
+      }
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: t.card,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFA78BFA).withOpacity(0.35)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.folder_shared_rounded, color: Color(0xFFA78BFA), size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(profileName, style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 13)),
+                  const SizedBox(height: 3),
+                  Text(
+                    'پروفایل محلی · ${serverList.length} سرور آماده اتصال',
+                    style: TextStyle(color: t.muted, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final jet = isJetTheme;
     final data = userData;
     final remainingRaw = data?['remaining_gb'];
@@ -7796,10 +7984,31 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     if (isLoading) {
       return Center(child: CircularProgressIndicator(color: t.accent));
     }
-    // حساب JET یا نشست مهمان (کانفیگ شخصی) — هر دو وارد شِل اصلی می‌شوند
+    // حساب jetvpn یا کانفیگ شخصی (مهمان)
     final inShell = (savedUser != null && userData != null) || _guestLocalSession;
     if (!inShell) {
       return _buildLoginView();
+    }
+    // ترمیم اضطراری: مهمان بدون userData → صفحه خاکستری/سفید
+    if (_guestLocalSession && userData == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || userData != null || !_guestLocalSession) return;
+        setState(() {
+          userData = {
+            'ok': true,
+            'has_subscription': serverList.isNotEmpty,
+            'username': 'local',
+            'status': 'local_profile',
+            'is_local_profile': true,
+            'can_claim_test': false,
+            'can_renew': false,
+            'total_gb': 0,
+            'remaining_gb': 0,
+            'expire_days': 0,
+          };
+        });
+      });
+      return Center(child: CircularProgressIndicator(color: t.accent));
     }
     switch (_mainTabIndex) {
       case 1:
@@ -7895,6 +8104,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   Future<void> _ensureShopData() async {
+    if (_activeConfigSource == 'local_config') return;
     if (_shopPlansLoaded || _shopPlansLoading) return;
     _shopPlansLoading = true;
     try {
@@ -8026,6 +8236,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   Future<void> _shopRenewTap() async {
+    if (_activeConfigSource == 'local_config') {
+      _showToast('برای تمدید، ابتدا به سرورهای حساب JET برگردید', isError: true);
+      return;
+    }
     if (!_hasActiveSubscription()) {
       _showToast('اشتراک فعالی برای تمدید نیست؛ ابتدا یک پلن بخرید', isError: true);
       return;
@@ -8195,6 +8409,50 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   Widget _buildShopTab(BuildContext context) {
     final t = ui;
     final pad = _idealHPad(context);
+    if (_activeConfigSource == 'local_config') {
+      return SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(pad),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: t.card,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: t.accent.withOpacity(0.3)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.folder_shared_rounded, color: t.accent, size: 34),
+                  const SizedBox(height: 10),
+                  Text('کانفیگ شخصی فعال است', style: TextStyle(color: t.text, fontSize: 16, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 8),
+                  Text(
+                    'خرید، تمدید و دریافت تست رایگان فقط با منبع حساب JET انجام می‌شود. برای استفاده از فروشگاه، ابتدا به سرورهای حساب خود برگردید.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.5),
+                  ),
+                  const SizedBox(height: 14),
+                  if (savedUser != null && savedPass != null)
+                    ElevatedButton.icon(
+                      onPressed: _switchBackToJetAccountServers,
+                      icon: const Icon(Icons.swap_horiz_rounded),
+                      label: const Text('بازگشت به حساب JET'),
+                    )
+                  else
+                    OutlinedButton(
+                      onPressed: _returnToLoginScreen,
+                      child: const Text('ورود به حساب JET'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final canShop = savedUser != null && savedPass != null;
     final hasActive = canShop && _hasActiveSubscription();
     final needRenew = hasActive && userData?['is_test_service'] != true && _shouldShowRenewInBot();
@@ -8754,7 +9012,6 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       _guestLocalSession = true;
       _mainTabIndex = 3;
       _authGate = 'choose';
-      // userData حداقلی تا UI خانه/فروشگاه نشکند؛ حساب JET نیست
       userData ??= {
         'ok': true,
         'has_subscription': false,
@@ -8768,7 +9025,37 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         'expire_days': 0,
       };
     });
-    _showToast('می‌توانید کانفیگ شخصی اضافه کنید', isError: false);
+    _showToast('از اینجا کانفیگ خودتان را اضافه کنید', isError: false);
+  }
+
+  /// خروج کامل از نشست فعلی و برگشت به صفحه ورود
+  Future<void> _returnToLoginScreen() async {
+    final prefs = await SharedPreferences.getInstance();
+    await _clearActiveSession(prefs, stopVpn: true);
+    await prefs.setBool('guest_local_session', false);
+    if (mounted) {
+      setState(() {
+        _guestLocalSession = false;
+        _authGate = 'choose';
+        _mainTabIndex = 0;
+      });
+    }
+  }
+
+  /// برگشت از کانفیگ شخصی به سرورهای حساب jetvpn (اگر وارد حساب شده باشد)
+  Future<void> _switchBackToJetAccountServers() async {
+    if (savedUser == null || savedPass == null) {
+      _showToast('ابتدا وارد حساب jetvpn شوید', isError: true);
+      return;
+    }
+    _showToast('در حال بارگذاری سرورهای حساب…', isError: false);
+    setState(() {
+      _activeConfigSource = 'jet_account';
+      _activeLocalConfigId = null;
+    });
+    await _persistLocalConfigsMeta();
+    await _fetchUserData(savedUser!, savedPass!, isManualRefresh: true, doPingOnLoad: false);
+    _showToast('سرورهای حساب jetvpn فعال شد', isError: false);
   }
 
   Future<void> _clearGuestLocalSession() async {
@@ -8803,7 +9090,6 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               } catch (err) {
                 debugPrint('secure migrate: $err');
               }
-              // در صورت شکست Secure Storage، نسخهٔ قدیمی را حذف نکن تا داده از دست نرود.
               if (migrated) m.remove('raw');
             }
             list.add(m);
@@ -9337,7 +9623,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                   style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w900)),
               const SizedBox(height: 4),
               Text(
-                'حساب JET و کانفیگ‌های شخصی جدا مدیریت می‌شوند',
+                'حساب jetvpn و کانفیگ‌های شخصی جدا از هم مدیریت می‌شوند',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: t.muted, fontSize: 12, height: 1.35),
               ),
@@ -9348,7 +9634,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 children: [
                   Icon(Icons.verified_user_rounded, color: t.accent, size: 18),
                   const SizedBox(width: 8),
-                  Text('حساب JET', style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 14)),
+                  Text('حساب jetvpn', style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 14)),
                 ],
               ),
               const SizedBox(height: 8),
@@ -9383,9 +9669,64 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'سرورها از API پس از ورود دریافت می‌شوند. حذف این کارت از لیست پروفایل‌های ذخیره‌شده، اشتراک سرور را پاک نمی‌کند.',
+                        'سرورهای این حساب بعد از ورود از اینترنت دریافت می‌شوند. حذف نام کاربری ذخیره‌شده روی گوشی، اشتراک شما را از بین نمی‌برد.',
                         style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.35),
                       ),
+                      if (_activeConfigSource == 'local_config') ...[
+                        const SizedBox(height: 10),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: t.accent,
+                            foregroundColor: Colors.black,
+                            minimumSize: const Size(double.infinity, 42),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: _switchBackToJetAccountServers,
+                          icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                          label: const Text('بازگشت به سرورهای حساب jetvpn', style: TextStyle(fontWeight: FontWeight.w800)),
+                        ),
+                      ],
+                      if (serverList.isNotEmpty && _activeConfigSource == 'jet_account') ...[
+                        const SizedBox(height: 12),
+                        Text('سرورهای فعال حساب (${serverList.length})',
+                            style: TextStyle(color: t.text, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                        const SizedBox(height: 6),
+                        ...serverList.take(12).map((s) => Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: t.card.withOpacity(0.85),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: t.cardBorder),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.dns_rounded, size: 18, color: t.accent),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        s.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(color: t.text, fontSize: 12.5, fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                    Text(s.protocol, style: TextStyle(color: t.muted, fontSize: 10.5)),
+                                  ],
+                                ),
+                              ),
+                            )),
+                        if (serverList.length > 12)
+                          Text('و ${serverList.length - 12} سرور دیگر — در خانه ببینید',
+                              style: TextStyle(color: t.muted, fontSize: 11)),
+                      ] else if (_activeConfigSource == 'jet_account') ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'هنوز فهرستی اینجا نیست. از خانه دکمه بروزرسانی را بزنید یا یک‌بار وصل شوید تا سرورها بیایند.',
+                          style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.35),
+                        ),
+                      ],
                       if (profiles.length > 1) ...[
                         const SizedBox(height: 10),
                         Text('پروفایل‌های ذخیره‌شده روی این گوشی: ${profiles.length}',
@@ -9405,12 +9746,23 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('وارد حساب JET نشده‌اید',
+                      Text('وارد حساب jetvpn نشده‌اید',
                           style: TextStyle(color: t.text, fontWeight: FontWeight.w700)),
                       const SizedBox(height: 6),
                       Text(
-                        'برای خرید، تمدید و دریافت سرور از پنل، از خانه خارج و وارد حساب شوید. استفاده از کانفیگ شخصی بدون حساب ممکن است.',
+                        'برای خرید و تمدید باید وارد حساب شوید. با کانفیگ شخصی می‌توانید بدون حساب وصل شوید.',
                         style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.35),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton(
+                        onPressed: _returnToLoginScreen,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: t.accent,
+                          side: BorderSide(color: t.accent.withOpacity(0.5)),
+                          minimumSize: const Size(double.infinity, 42),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        child: const Text('رفتن به صفحه ورود / ثبت‌نام'),
                       ),
                     ],
                   ),
@@ -9433,7 +9785,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               ),
               const SizedBox(height: 6),
               Text(
-                'هر پروفایل می‌تواند چند سرور داشته باشد. با «اعمال»، فهرست سرور خانه از این پروفایل پر می‌شود؛ سپس از خانه وصل شوید.',
+                'چند لینک را در یک پروفایل بگذارید تا همه با هم ذخیره شوند. با زدن «اعمال»، همان‌ها در خانه برای اتصال آماده می‌شوند.',
                 style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.35),
               ),
               const SizedBox(height: 10),
@@ -9473,7 +9825,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 20),
                   child: Text(
-                    'هنوز پروفایل شخصی ندارید.\nلینک اشتراک یا لینک‌های vless/vmess/trojan/ss را اضافه کنید.',
+                    'هنوز چیزی اضافه نکرده‌اید.\nلینک اشتراک (https) یا لینک‌های vless / vmess / trojan / ss را وارد کنید.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.45),
                   ),
@@ -9574,6 +9926,13 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                     ),
                   );
                 }),
+              const SizedBox(height: 18),
+              if (_guestLocalSession || savedUser == null)
+                TextButton.icon(
+                  onPressed: _returnToLoginScreen,
+                  icon: Icon(Icons.logout_rounded, color: t.muted, size: 18),
+                  label: Text('خروج و بازگشت به صفحه ورود', style: TextStyle(color: t.muted, fontSize: 12.5)),
+                ),
             ],
           ),
         ),
@@ -11299,7 +11658,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               ),
               onPressed: () => setState(() => _authGate = 'login'),
-              child: const Text('ورود به حساب JET', style: TextStyle(fontWeight: FontWeight.bold)),
+              child: const Text('نام کاربری و رمز دارم — ورود', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
             const SizedBox(height: 12),
             OutlinedButton(
@@ -11310,7 +11669,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               ),
               onPressed: () => setState(() => _authGate = 'register'),
-              child: const Text('ثبت‌نام', style: TextStyle(fontWeight: FontWeight.bold)),
+              child: const Text('حساب ندارم — ثبت‌نام', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
@@ -11326,7 +11685,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             ),
             const SizedBox(height: 8),
             Text(
-              'بدون حساب JET هم می‌توانید لینک یا کانفیگ خود را اضافه و وصل شوید.\nخرید و تمدید فقط با حساب JET ممکن است.',
+              'بدون ساخت حساب هم می‌توانید لینک یا کانفیگ خودتان را اضافه کنید و وصل شوید.\nخرید و تمدید اشتراک فقط با حساب jetvpn انجام می‌شود.',
               textAlign: TextAlign.center,
               style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.4),
             ),
@@ -11602,6 +11961,37 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               ),
             ],
           ),
+          const SizedBox(height: 6),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: t.card,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: (_activeConfigSource == 'local_config' ? const Color(0xFFA78BFA) : t.accent).withOpacity(0.3),
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  _activeConfigSource == 'local_config' ? Icons.folder_shared_rounded : Icons.verified_user_rounded,
+                  size: 14,
+                  color: _activeConfigSource == 'local_config' ? const Color(0xFFA78BFA) : t.accent,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  _activeConfigSource == 'local_config' ? 'منبع اتصال: کانفیگ شخصی' : 'منبع اتصال: حساب JET',
+                  style: TextStyle(
+                    color: _activeConfigSource == 'local_config' ? const Color(0xFFC4B5FD) : t.accent,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
           SizedBox(height: jet ? 3 : 5),
           _buildSubscriptionOverviewCard(),
           SizedBox(height: jet ? 2 : 4),
@@ -11668,13 +12058,21 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                     ),
                   ),
                   IconButton(
-                    tooltip: 'بروزرسانی اشتراک',
-                    onPressed: () {
-                      if (savedUser != null && savedPass != null) {
-                        _fetchUserData(savedUser!, savedPass!, isManualRefresh: true);
-                      }
-                    },
-                    icon: Icon(Icons.sync_rounded, color: t.success, size: 20),
+                    tooltip: _activeConfigSource == 'local_config'
+                        ? 'برای بروزرسانی حساب، به منبع JET برگردید'
+                        : 'بروزرسانی اشتراک',
+                    onPressed: _activeConfigSource == 'local_config'
+                        ? null
+                        : () {
+                            if (savedUser != null && savedPass != null) {
+                              _fetchUserData(savedUser!, savedPass!, isManualRefresh: true);
+                            }
+                          },
+                    icon: Icon(
+                      Icons.sync_rounded,
+                      color: _activeConfigSource == 'local_config' ? t.muted : t.success,
+                      size: 20,
+                    ),
                   ),
                 ],
               ),

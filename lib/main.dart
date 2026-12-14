@@ -25,8 +25,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.15';
-const int appVersionCode = 315;
+const String appVersion = 'v2.6.16';
+const int appVersionCode = 316;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -4481,13 +4481,17 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
   Future<void> _claimFreeTest() async {
     if (_activeConfigSource == 'local_config') {
-      _showToast('برای دریافت تست، ابتدا به سرورهای حساب JET برگردید', isError: true);
+      if (savedUser != null) {
+        _showToast('برای تست رایگان، اول به سرورهای حساب jetvpn برگردید', isError: true);
+      } else {
+        await _promptAccountGate(message: 'تست رایگان بعد از ورود یا ثبت‌نام در دسترس است.');
+      }
       return;
     }
     final u = savedUser;
     final pw = savedPass;
     if (u == null || pw == null) {
-      _showToast('ابتدا وارد حساب شوید');
+      await _promptAccountGate(message: 'تست رایگان بعد از ورود یا ثبت‌نام در دسترس است.');
       return;
     }
     if (mounted) setState(() => isLoading = true);
@@ -4629,13 +4633,17 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
   Future<void> _openRenewPlans() async {
     if (_activeConfigSource == 'local_config') {
-      _showToast('برای تمدید، ابتدا به سرورهای حساب JET برگردید', isError: true);
+      if (savedUser != null) {
+        _showToast('برای تمدید، اول به سرورهای حساب jetvpn برگردید', isError: true);
+      } else {
+        await _promptAccountGate(message: 'برای تمدید وارد حساب شوید یا ثبت‌نام کنید.');
+      }
       return;
     }
     final u = savedUser;
     final pw = savedPass;
     if (u == null || pw == null) {
-      _showToast('ابتدا وارد حساب شوید');
+      await _promptAccountGate(message: 'برای تمدید وارد حساب شوید یا ثبت‌نام کنید.');
       return;
     }
     if (!mounted) return;
@@ -4783,11 +4791,15 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
   Future<void> _openShopCenter({bool preferRenew = false}) async {
     if (_activeConfigSource == 'local_config') {
-      _showToast('فروشگاه فقط در حالت حساب JET فعال است', isError: true);
+      if (savedUser != null) {
+        _showToast('فروشگاه در حالت کانفیگ شخصی بسته است؛ به حساب jetvpn برگردید', isError: true);
+      } else {
+        await _promptAccountGate(message: 'فروشگاه با حساب jetvpn در دسترس است.');
+      }
       return;
     }
     if (userData == null || savedUser == null) {
-      _showToast('ابتدا وارد حساب شوید');
+      await _promptAccountGate(message: 'فروشگاه با حساب jetvpn در دسترس است.');
       return;
     }
     final t = ui;
@@ -5249,11 +5261,15 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
   Future<void> _openPurchasePlans() async {
     if (_activeConfigSource == 'local_config') {
-      _showToast('برای خرید، ابتدا به سرورهای حساب JET برگردید', isError: true);
+      if (savedUser != null && savedPass != null) {
+        _showToast('برای خرید، اول به سرورهای حساب jetvpn برگردید', isError: true);
+      } else {
+        await _promptAccountGate(message: 'برای خرید اشتراک وارد حساب شوید یا ثبت‌نام کنید.');
+      }
       return;
     }
     if (savedUser == null || savedPass == null) {
-      _showToast('ابتدا وارد حساب شوید');
+      await _promptAccountGate(message: 'برای خرید اشتراک وارد حساب شوید یا ثبت‌نام کنید.');
       return;
     }
     if (mounted) setState(() => isLoading = true);
@@ -9032,6 +9048,80 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     }
   }
 
+  /// برای خرید/فروشگاه وقتی حساب نیست: منوی ورود یا ثبت‌نام (نه فقط toast)
+  Future<void> _promptAccountGate({String? message}) async {
+    if (!mounted) return;
+    final t = ui;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: t.sheet,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40, height: 4,
+                    decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text('برای ادامه، حساب jetvpn لازم است',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: t.text, fontWeight: FontWeight.w900, fontSize: 16)),
+                const SizedBox(height: 8),
+                Text(
+                  message ?? 'خرید و تمدید فقط با حساب انجام می‌شود. اگر حساب ندارید، چند ثانیه ثبت‌نام کافی است.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.4),
+                ),
+                const SizedBox(height: 18),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: t.accent,
+                    foregroundColor: Colors.black,
+                    minimumSize: const Size(double.infinity, 48),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: () => Navigator.pop(ctx, 'login'),
+                  child: const Text('نام کاربری و رمز دارم — ورود', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: t.accent,
+                    minimumSize: const Size(double.infinity, 48),
+                    side: BorderSide(color: t.accent.withOpacity(0.55)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: () => Navigator.pop(ctx, 'register'),
+                  child: const Text('حساب ندارم — ثبت‌نام', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text('الان نه', style: TextStyle(color: t.muted)),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (choice != 'login' && choice != 'register') return;
+    await _returnToLoginScreen();
+    if (!mounted) return;
+    setState(() => _authGate = choice);
+  }
+
   /// برگشت از کانفیگ شخصی به سرورهای حساب jetvpn (اگر وارد حساب شده باشد)
   Future<void> _switchBackToJetAccountServers() async {
     if (savedUser == null || savedPass == null) {
@@ -9994,6 +10084,19 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                 fontSize: 12,
                               ),
                             ),
+                          ),
+                          IconButton(
+                            tooltip: 'کپی / اشتراک کانفیگ',
+                            onPressed: () async {
+                              final raw = await _readLocalRaw(id);
+                              if (raw.trim().isEmpty) {
+                                _showToast('متن کانفیگ پیدا نشد', isError: true);
+                                return;
+                              }
+                              await Clipboard.setData(ClipboardData(text: raw));
+                              _showToast('کانفیگ کپی شد — می‌توانید هرجا بچسبانید');
+                            },
+                            icon: Icon(Icons.ios_share_rounded, size: 18, color: t.accent),
                           ),
                           IconButton(
                             tooltip: 'تغییر نام',
@@ -11483,25 +11586,42 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                         child: Container(
                           width: 40,
                           height: 4,
-                          margin: const EdgeInsets.only(bottom: 12),
+                          margin: const EdgeInsets.only(bottom: 10),
                           decoration: BoxDecoration(
                             color: Colors.white24,
                             borderRadius: BorderRadius.circular(4),
                           ),
                         ),
                       ),
-                      const Text(
-                        'تنظیمات',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900),
+                      Row(
+                        children: [
+                          const SizedBox(width: 40),
+                          Expanded(
+                            child: Column(
+                              children: [
+                                const Text(
+                                  'تنظیمات',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'JET VPN • $appVersion',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: Colors.white38, fontSize: 11),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'بستن',
+                            onPressed: () => Navigator.pop(ctx),
+                            icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 22),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'JET VPN • $appVersion',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white38, fontSize: 11),
-                      ),
-                      const Divider(color: Colors.white12, height: 24),
+                      const SizedBox(height: 8),
+                      const Divider(color: Colors.white12, height: 16),
                       const Text(
                         'ظاهر برنامه',
                         style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold, fontSize: 12.5),
@@ -11547,10 +11667,23 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                         ],
                       ),
                       const Divider(color: Colors.white12, height: 24),
-                      const Text(
-                        'اتصال و سرور',
-                        style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold, fontSize: 12.5),
-                      ),
+                      Theme(
+                        data: Theme.of(ctx).copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          initiallyExpanded: false,
+                          tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+                          childrenPadding: const EdgeInsets.only(bottom: 6),
+                          iconColor: Colors.white54,
+                          collapsedIconColor: Colors.white38,
+                          title: const Text(
+                            'اتصال و سرور',
+                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
+                          ),
+                          subtitle: const Text(
+                            'پایداری، بروزرسانی خودکار، پینگ',
+                            style: TextStyle(color: Colors.white38, fontSize: 11),
+                          ),
+                          children: [
                       if (_debugLogUnlocked) ...[
                         ListTile(
                           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
@@ -11606,6 +11739,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                           await _savePrefBool('pref_prefer_last_server', v);
                         },
                       ),
+                          ],
+                        ),
+                      ),
+                      const Divider(color: Colors.white12, height: 12),
                       ListTile(
                         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                         leading: const Icon(Icons.checklist_rtl, color: Color(0xFFFFD54F)),
@@ -11692,7 +11829,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                           if (serverList.isNotEmpty) {
                             _openServerPicker();
                           } else {
-                            _showToast('ابتدا وارد حساب شوید');
+                            _showToast('هنوز سروری بارگذاری نشده');
                           }
                         },
                       ),

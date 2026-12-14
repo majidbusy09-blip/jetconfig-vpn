@@ -439,8 +439,8 @@ The project/repository task namespace scan now owns both `os.scandir` iterators 
 
 - Release Center source: `app-release-center/inbox/jet-vpn/drop` (`main.dart` + `pubspec.yaml`).
 - Validation branch: `test/jet-vpn-2.6.16-phase4-20261214`, based on Phase 3 merge commit `6abc730d5df999130c784f4c38fbcc30105dd052` (PR #208).
-- App version: `2.6.16+316`; source blob: `d6324d4c1357d6cd9cfb95184a6081e0c0c8ae04`.
-- Source metrics: 12,665 lines / 523,058 UTF-8 bytes / 497,376 Unicode code points.
+- App version: `2.6.16+316`; source blob: `6173fc05b13c0f47a433cfa70b6443bae1b91bdd`.
+- Source metrics: 12,665 lines / 523,059 UTF-8 bytes / 497,377 Unicode code points.
 - Phase 4 submitted scope: dynamic installed-app discovery for `انتخاب من` tunnel mode, improved account-gating prompts for guest/local mode, refreshed manual-server card, and reorganized settings UI.
 - Existing helper files and dependencies are reused; no dependency additions or lockfile changes. No QR scanner or local configuration file-import flow is included in this submission.
 - Android package visibility uses `QUERY_ALL_PACKAGES`; verify on device and assess distribution-policy requirements before public/store release.

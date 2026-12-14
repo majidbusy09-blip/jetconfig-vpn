@@ -740,11 +740,12 @@ PR #101 remains Draft and unmerged for human review. No review submissions or re
 ## 2026-12-14 — JET VPN 2.6.17+317 QR and local-config file intake
 
 - **Base:** user-tested Phase 4 branch `test/jet-vpn-2.6.16-phase4-20261214`; Phase 4 device test was confirmed successful by the user.
-- **Release Center inputs:** `main.dart` blob `ccd3fa9eb7299484b96fc88c3d2da90db4178a7a`; `pubspec.yaml` blob `8fe5165a58bb8e622536becb6c03b22857377a1d`.
+- **Release Center inputs:** `main.dart` blob `95da7a0d998885825de5eeaea90e4ba7b020ef93`; `pubspec.yaml` blob `8fe5165a58bb8e622536becb6c03b22857377a1d`.
 - **Imported source:** app version `2.6.17+317`; source-import commit `db8accfa083d8f56b30163ac9a8d7a779b502a77`.
 - **Source diff review:** changes relative to Phase 4 include the QR/file intake implementation, three dependency imports, version/build-number update, a null-safe account-gate adjustment, a local-profile copy-to-clipboard action, local-config sheet UI, settings-panel reorganization, and a clearer empty-server message. No V2Ray engine, payment, backend, bot, or server behavior was altered.
 - **Features:** camera QR scan, gallery QR decode, and text-file import for `.txt`, `.conf`, `.json`, `.sub`, `.yaml`, and `.yml`. Imported values are checked by the existing HTTPS/share-link payload validator before entering the existing local-config save path. Local profiles can copy their stored raw config to the clipboard; settings navigation is reorganized.
 - **Dependencies:** `mobile_scanner 5.2.3`, `image_picker 1.1.2`, `file_picker 8.1.7`. Existing local helper Dart files are reused.
 - **Important boundary:** no OpenVPN or `.ovpn` support is added. This phase accepts existing HTTPS subscription and VLESS/VMess/Trojan/Shadowsocks payload types only.
 - **Memory:** regenerated `docs/generated/jet_vpn_code_index.json` for source blob `ccd3fa9eb7299484b96fc88c3d2da90db4178a7a` (12,887 lines / 531,919 UTF-8 bytes / 505,879 Unicode code points).
-- **Verification:** source/diff and dependency declarations reviewed. Flutter analyzer, tests, APK build, and Phase 5 device test are pending the PR validation workflow. No merge or production release.
+- **CI correction:** the first Project Memory Audit regression-test step caught Dart nullable assignment at `_authGate = choice`. Corrected it with a non-null assertion after the explicit `login`/`register` guard; source fix commit `3dd4c9793bdabd047a19f683df4f1d509f31f598`. Fresh exact-head CI is required.
+- **Verification:** source/diff and dependency declarations reviewed. The first CI attempt failed on the nullable assignment; fresh Flutter analysis, tests, APK build, and Phase 5 device test remain pending. No merge or production release.

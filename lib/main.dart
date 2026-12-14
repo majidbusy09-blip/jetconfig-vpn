@@ -9200,7 +9200,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     if (choice == 'login' || choice == 'register') {
       await _returnToLoginScreen();
       if (!mounted) return;
-      setState(() => _authGate = choice);
+      setState(() => _authGate = choice!);
     }
   }
 

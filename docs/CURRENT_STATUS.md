@@ -427,9 +427,21 @@ The project/repository task namespace scan now owns both `os.scandir` iterators 
 
 ## Latest submitted application snapshot — JET VPN 2.6.15+315 (Phase 3 test)
 
-- Source branch: `test/jet-vpn-2.6.15-phase3-20261213`; PR #207 is open and not merged.
+- Source branch: `test/jet-vpn-2.6.15-phase3-20261213`; PR #207 was merged into `main` as `6abc730d5df999130c784f4c38fbcc30105dd052` after successful CI and device testing.
 - Submitted source imported from Release Center: `main.dart` blob `3b97447ec7585204f9e482854c3d321aa9d2139e`; `pubspec.yaml` version `2.6.15+315`.
 - Source metrics: 12,528 lines / 515,977 UTF-8 bytes / 490,799 Unicode code points.
 - Phase 3 scope in this submission: saved JET account profile listing and activation, username/subscription URL copy, expandable account server list, guest local-session shell, and explicit logout/return-to-login flow.
-- Phase 0–2 behavior is carried forward from the Phase 2 validation branch. Device validation is pending; CI success is not yet established.
-- No merge, public release, backend, bot, payment, or server change is included.
+- Phase 0–2 behavior is carried forward from the Phase 2 validation branch. Phase 3 was device-tested successfully and its required CI checks passed.
+- No public release, backend, bot, payment, or server change was included.
+
+
+## JET VPN 2.6.16+316 — Phase 4 validation intake (2026-12-14)
+
+- Release Center source: `app-release-center/inbox/jet-vpn/drop` (`main.dart` + `pubspec.yaml`).
+- Validation branch: `test/jet-vpn-2.6.16-phase4-20261214`, based on Phase 3 merge commit `6abc730d5df999130c784f4c38fbcc30105dd052` (PR #208).
+- App version: `2.6.16+316`; source blob: `d6324d4c1357d6cd9cfb95184a6081e0c0c8ae04`.
+- Source metrics: 12,665 lines / 523,058 UTF-8 bytes / 497,376 Unicode code points.
+- Phase 4 submitted scope: dynamic installed-app discovery for `انتخاب من` tunnel mode, improved account-gating prompts for guest/local mode, refreshed manual-server card, and reorganized settings UI.
+- Existing helper files and dependencies are reused; no dependency additions or lockfile changes. No QR scanner or local configuration file-import flow is included in this submission.
+- Android package visibility uses `QUERY_ALL_PACKAGES`; verify on device and assess distribution-policy requirements before public/store release.
+- Test-only branch. CI and device validation pending; no merge or public release.

@@ -451,7 +451,7 @@ The project/repository task namespace scan now owns both `os.scandir` iterators 
 
 - Release Center inputs: `app-release-center/inbox/jet-vpn/drop/main.dart` and `pubspec.yaml`; source blobs `95da7a0d998885825de5eeaea90e4ba7b020ef93` and `8fe5165a58bb8e622536becb6c03b22857377a1d`.
 - Test branch: `test/jet-vpn-2.6.16-phase4-20261214`, continuing the Phase 4 branch after the user confirmed its APK works. Source-import commit: `db8accfa083d8f56b30163ac9a8d7a779b502a77`; nullable account-gate compile correction: `3dd4c9793bdabd047a19f683df4f1d509f31f598`; PR #208 remains open and test-only.
-- App version: `2.6.17+317`. Source metrics: 12,887 lines / 531,919 UTF-8 bytes / 505,879 Unicode code points.
+- App version: `2.6.17+317`. Source metrics: 12,887 lines / 531,920 UTF-8 bytes / 505,880 Unicode code points.
 - Added local-config intake paths: live camera QR scan, QR decode from a gallery image, and text-file import (`.txt`, `.conf`, `.json`, `.sub`, `.yaml`, `.yml`). Imported payloads are passed through the existing local-config payload validator and then the existing save flow. Local profiles also gain a copy-to-clipboard action for their stored raw config; the settings panel is reorganized and the empty-server action now gives a specific message.
 - Added dependencies: `mobile_scanner 5.2.3`, `image_picker 1.1.2`, and `file_picker 8.1.7`. Existing helper files are reused; no new helper Dart files were required.
 - Scope boundary: supported payloads remain HTTPS subscription links and VLESS/VMess/Trojan/Shadowsocks share links. This change does **not** add OpenVPN or `.ovpn` support; the file picker does not accept `.ovpn`.

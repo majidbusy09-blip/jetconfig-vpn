@@ -9119,7 +9119,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     if (choice != 'login' && choice != 'register') return;
     await _returnToLoginScreen();
     if (!mounted) return;
-    setState(() => _authGate = choice);
+    setState(() => _authGate = choice!);
   }
 
   /// برگشت از کانفیگ شخصی به سرورهای حساب jetvpn (اگر وارد حساب شده باشد)

@@ -13,6 +13,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:installed_apps/installed_apps.dart';
 import 'package:installed_apps/app_info.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
 import 'recovery_policy.dart';
 import 'live_connection_policy.dart';
 import 'live_connection_verifier.dart';
@@ -25,8 +28,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.16';
-const int appVersionCode = 316;
+const String appVersion = 'v2.6.17';
+const int appVersionCode = 317;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -378,6 +381,84 @@ class ServerModel {
       port: port <= 0 ? 443 : port,
       protocol: '${json['protocol'] ?? 'VPN'}',
       config: '${json['config'] ?? ''}',
+    );
+  }
+}
+
+
+/// صفحه تمام‌صفحه اسکن QR برای کانفیگ شخصی
+class _JetQrScanPage extends StatefulWidget {
+  const _JetQrScanPage();
+
+  @override
+  State<_JetQrScanPage> createState() => _JetQrScanPageState();
+}
+
+class _JetQrScanPageState extends State<_JetQrScanPage> {
+  final MobileScannerController _controller = MobileScannerController(
+    detectionSpeed: DetectionSpeed.normal,
+    facing: CameraFacing.back,
+    torchEnabled: false,
+  );
+  bool _handled = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onDetect(BarcodeCapture capture) {
+    if (_handled) return;
+    for (final b in capture.barcodes) {
+      final raw = (b.rawValue ?? b.displayValue ?? '').trim();
+      if (raw.isEmpty) continue;
+      _handled = true;
+      Navigator.of(context).pop(raw);
+      return;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          title: const Text('اسکن کد QR', style: TextStyle(fontWeight: FontWeight.w800)),
+          actions: [
+            IconButton(
+              tooltip: 'چراغ قوه',
+              onPressed: () => _controller.toggleTorch(),
+              icon: const Icon(Icons.flash_on_rounded),
+            ),
+          ],
+        ),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            MobileScanner(
+              controller: _controller,
+              onDetect: _onDetect,
+            ),
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+                color: Colors.black54,
+                child: const Text(
+                  'کد QR کانفیگ یا لینک اشتراک را داخل کادر بگیرید',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -9116,10 +9197,11 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         );
       },
     );
-    if (choice != 'login' && choice != 'register') return;
-    await _returnToLoginScreen();
-    if (!mounted) return;
-    setState(() => _authGate = choice!);
+    if (choice == 'login' || choice == 'register') {
+      await _returnToLoginScreen();
+      if (!mounted) return;
+      setState(() => _authGate = choice);
+    }
   }
 
   /// برگشت از کانفیگ شخصی به سرورهای حساب jetvpn (اگر وارد حساب شده باشد)
@@ -9561,6 +9643,90 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     }
   }
 
+
+  /// استخراج متن کانفیگ از خروجی QR / فایل
+  String? _extractConfigPayload(String? raw) {
+    if (raw == null) return null;
+    final s = raw.trim();
+    if (s.isEmpty) return null;
+    // چند خط یا یک لینک
+    final type = _detectLocalConfigType(s);
+    if (type == 'share_links' || type == 'subscription_url') return s;
+    // شاید QR فقط یک قطعه باشد
+    if (RegExp(r'(?:vless|vmess|trojan|ss)://', caseSensitive: false).hasMatch(s)) {
+      return s;
+    }
+    if (s.toLowerCase().startsWith('https://')) return s;
+    return null;
+  }
+
+  Future<String?> _scanQrWithCamera() async {
+    if (!mounted) return null;
+    final result = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => const _JetQrScanPage(),
+      ),
+    );
+    return _extractConfigPayload(result);
+  }
+
+  Future<String?> _pickQrFromGallery() async {
+    try {
+      final picker = ImagePicker();
+      final file = await picker.pickImage(source: ImageSource.gallery, imageQuality: 95);
+      if (file == null) return null;
+      final controller = MobileScannerController();
+      try {
+        final capture = await controller.analyzeImage(file.path);
+        if (capture == null || capture.barcodes.isEmpty) {
+          _showToast('در این تصویر کد QR معتبری پیدا نشد', isError: true);
+          return null;
+        }
+        for (final b in capture.barcodes) {
+          final raw = b.rawValue ?? b.displayValue;
+          final ok = _extractConfigPayload(raw);
+          if (ok != null) return ok;
+        }
+        _showToast('QR پیدا شد ولی کانفیگ/لینک پشتیبانی‌شده نبود', isError: true);
+        return null;
+      } finally {
+        await controller.dispose();
+      }
+    } catch (e) {
+      debugPrint('pickQrGallery: $e');
+      _showToast('خواندن تصویر ناموفق بود', isError: true);
+      return null;
+    }
+  }
+
+  Future<String?> _pickConfigFromFile() async {
+    try {
+      final res = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['txt', 'conf', 'json', 'sub', 'yaml', 'yml'],
+        withData: true,
+      );
+      if (res == null || res.files.isEmpty) return null;
+      final f = res.files.first;
+      String? text;
+      if (f.bytes != null && f.bytes!.isNotEmpty) {
+        text = utf8.decode(f.bytes!, allowMalformed: true);
+      } else if (f.path != null && f.path!.isNotEmpty) {
+        text = await File(f.path!).readAsString();
+      }
+      final ok = _extractConfigPayload(text);
+      if (ok == null) {
+        _showToast('محتوای فایل به‌عنوان کانفیگ شناخته نشد', isError: true);
+      }
+      return ok;
+    } catch (e) {
+      debugPrint('pickConfigFile: $e');
+      _showToast('باز کردن فایل ناموفق بود', isError: true);
+      return null;
+    }
+  }
+
   void _showAddLocalConfigSheet() {
     final t = ui;
     final nameCtrl = TextEditingController();
@@ -9575,79 +9741,135 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       builder: (ctx) {
         return Directionality(
           textDirection: TextDirection.rtl,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + MediaQuery.of(ctx).viewInsets.bottom),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40, height: 4,
-                      decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
-                    ),
+          child: StatefulBuilder(
+            builder: (ctx, setSheet) {
+              Future<void> fillFrom(Future<String?> Function() source) async {
+                final payload = await source();
+                if (payload == null || payload.isEmpty) return;
+                setSheet(() {
+                  rawCtrl.text = payload;
+                });
+                _showToast('متن کانفیگ در کادر قرار گرفت — ذخیره را بزنید');
+              }
+
+              return Padding(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + MediaQuery.of(ctx).viewInsets.bottom),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40, height: 4,
+                          decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text('افزودن کانفیگ شخصی', textAlign: TextAlign.center,
+                          style: TextStyle(color: t.text, fontWeight: FontWeight.w900, fontSize: 16)),
+                      const SizedBox(height: 6),
+                      Text(
+                        'لینک اشتراک HTTPS یا لینک‌های vless · vmess · trojan · ss\nچند لینک در یک پروفایل = چند سرور',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: t.muted, fontSize: 12, height: 1.4),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => fillFrom(_scanQrWithCamera),
+                              icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                              label: const Text('اسکن QR', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: t.accent,
+                                side: BorderSide(color: t.accent.withOpacity(0.5)),
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => fillFrom(_pickQrFromGallery),
+                              icon: const Icon(Icons.photo_library_outlined, size: 18),
+                              label: const Text('گالری', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFFA78BFA),
+                                side: const BorderSide(color: Color(0xFFA78BFA)),
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => fillFrom(_pickConfigFromFile),
+                              icon: const Icon(Icons.insert_drive_file_outlined, size: 18),
+                              label: const Text('فایل', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: t.success,
+                                side: BorderSide(color: t.success.withOpacity(0.55)),
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: nameCtrl,
+                        style: TextStyle(color: t.text),
+                        decoration: InputDecoration(
+                          labelText: 'نام نمایشی (اختیاری)',
+                          labelStyle: TextStyle(color: t.muted),
+                          filled: true,
+                          fillColor: t.card,
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: rawCtrl,
+                        style: TextStyle(color: t.text, fontSize: 12.5),
+                        minLines: 5,
+                        maxLines: 10,
+                        decoration: InputDecoration(
+                          labelText: 'متن کانفیگ یا لینک',
+                          alignLabelWithHint: true,
+                          labelStyle: TextStyle(color: t.muted),
+                          filled: true,
+                          fillColor: t.card,
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: t.accent,
+                          foregroundColor: Colors.black,
+                          minimumSize: const Size(double.infinity, 48),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: () async {
+                          Navigator.pop(ctx);
+                          await _addLocalConfig(name: nameCtrl.text, raw: rawCtrl.text);
+                        },
+                        child: const Text('بررسی و ذخیره', style: TextStyle(fontWeight: FontWeight.w900)),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'اسکن / گالری / فایل فقط کادر را پر می‌کنند؛ بعد از بررسی، ذخیره را بزنید.\nذخیره در حافظه امن · فقط لینک اشتراک HTTPS',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: t.muted, fontSize: 11, height: 1.35),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  Text('افزودن کانفیگ شخصی', textAlign: TextAlign.center,
-                      style: TextStyle(color: t.text, fontWeight: FontWeight.w900, fontSize: 16)),
-                  const SizedBox(height: 6),
-                  Text(
-                    'لینک اشتراک HTTPS یا یک/چند لینک vless · vmess · trojan · ss\nچند لینک در یک پروفایل = چند سرور زیرمجموعه',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: t.muted, fontSize: 12, height: 1.4),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: nameCtrl,
-                    style: TextStyle(color: t.text),
-                    decoration: InputDecoration(
-                      labelText: 'نام نمایشی (اختیاری)',
-                      labelStyle: TextStyle(color: t.muted),
-                      filled: true,
-                      fillColor: t.card,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: rawCtrl,
-                    style: TextStyle(color: t.text, fontSize: 12.5),
-                    minLines: 5,
-                    maxLines: 10,
-                    decoration: InputDecoration(
-                      labelText: 'متن کانفیگ یا لینک',
-                      alignLabelWithHint: true,
-                      labelStyle: TextStyle(color: t.muted),
-                      filled: true,
-                      fillColor: t.card,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: t.accent,
-                      foregroundColor: Colors.black,
-                      minimumSize: const Size(double.infinity, 48),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      await _addLocalConfig(name: nameCtrl.text, raw: rawCtrl.text);
-                    },
-                    child: const Text('بررسی و ذخیره', style: TextStyle(fontWeight: FontWeight.w900)),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'متن کانفیگ در حافظه امن دستگاه ذخیره می‌شود · فقط HTTPS',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: t.muted, fontSize: 11),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           ),
         );
       },

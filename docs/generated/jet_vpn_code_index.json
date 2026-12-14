@@ -4,9 +4,9 @@
   "analysis_mode": "lexical",
   "source": {
     "path": "lib/main.dart",
-    "git_blob_sha": "d6324d4c1357d6cd9cfb95184a6081e0c0c8ae04",
-    "utf8_bytes": 523058,
-    "unicode_code_points": 497376,
+    "git_blob_sha": "6173fc05b13c0f47a433cfa70b6443bae1b91bdd",
+    "utf8_bytes": 523059,
+    "unicode_code_points": 497377,
     "lines": 12665
   },
   "imports": [

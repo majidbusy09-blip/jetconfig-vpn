@@ -735,3 +735,17 @@ PR #101 remains Draft and unmerged for human review. No review submissions or re
 - Reconciled Hesabgar's live target main SHA to `11d44f24ad0cf2ba5ab9a278adeb532a35c677a6`. Five required memory documents (42,397 bytes total), optional decisions document, and tracked `pubspec.lock` (23,577 bytes) are present.
 - Target Project Validation run `45748004622` passed on the exact main SHA with Flutter 3.27.4, Dart 3.6.2, static analysis, and 74 tests. The run also generated project-bound semantic artifacts and passed the Task Intelligence smoke test.
 - Updated the live onboarding fixture to exact target blob SHAs/sizes and current CI evidence. The report remains `NEEDS_REVIEW` because runtime index provisioning/retrieval and manual Android device acceptance are not proven. Lifecycle remains `registered`, source-index strategy remains `none`, and no target application source was modified.
+
+
+## 2026-12-14 — JET VPN 2.6.17+317 QR and local-config file intake
+
+- **Base:** user-tested Phase 4 branch `test/jet-vpn-2.6.16-phase4-20261214`; Phase 4 device test was confirmed successful by the user.
+- **Release Center inputs:** `main.dart` blob `95da7a0d998885825de5eeaea90e4ba7b020ef93`; `pubspec.yaml` blob `8fe5165a58bb8e622536becb6c03b22857377a1d`.
+- **Imported source:** app version `2.6.17+317`; source-import commit `db8accfa083d8f56b30163ac9a8d7a779b502a77`.
+- **Source diff review:** changes relative to Phase 4 include the QR/file intake implementation, three dependency imports, version/build-number update, a null-safe account-gate adjustment, a local-profile copy-to-clipboard action, local-config sheet UI, settings-panel reorganization, and a clearer empty-server message. No V2Ray engine, payment, backend, bot, or server behavior was altered.
+- **Features:** camera QR scan, gallery QR decode, and text-file import for `.txt`, `.conf`, `.json`, `.sub`, `.yaml`, and `.yml`. Imported values are checked by the existing HTTPS/share-link payload validator before entering the existing local-config save path. Local profiles can copy their stored raw config to the clipboard; settings navigation is reorganized.
+- **Dependencies:** `mobile_scanner 5.2.3`, `image_picker 1.1.2`, `file_picker 8.1.7`. Existing local helper Dart files are reused.
+- **Important boundary:** no OpenVPN or `.ovpn` support is added. This phase accepts existing HTTPS subscription and VLESS/VMess/Trojan/Shadowsocks payload types only.
+- **Memory:** regenerated `docs/generated/jet_vpn_code_index.json` for source blob `ccd3fa9eb7299484b96fc88c3d2da90db4178a7a` (12,887 lines / 531,920 UTF-8 bytes / 505,880 Unicode code points).
+- **CI correction:** the first Project Memory Audit regression-test step caught Dart nullable assignment at `_authGate = choice`. Corrected it with a non-null assertion after the explicit `login`/`register` guard; source fix commit `3dd4c9793bdabd047a19f683df4f1d509f31f598`. Fresh exact-head CI is required.
+- **Verification:** first CI attempt failed on the nullable assignment and was corrected. Final CI run `49278329080` passed Flutter static analysis, application tests, debug APK smoke build, arm64 release APK build, package/label/signer/ABI verification, and upload. The validation APK is artifact `16746782784` (`JET-VPN-TEST-arm64-validation-847`), 67,448,324 bytes; extracted APK SHA-256 `bec2bd010d268a54ce679d9ad641326b4cc6201e61ea27226a9b15b384dd3ad7`. User device test remains pending. No merge or production release.

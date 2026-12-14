@@ -28,6 +28,8 @@
 
 Smart routing, direct/domestic app handling, account profiles, purchase/renewal, free tests, server ping, automatic recovery, and APK update are known product areas. Before changing any behavior, verify the implementation in the current source and update the relevant technical documents.
 
+The 2.6.17 test snapshot adds local-profile intake through camera QR scanning, QR decoding from a gallery image, and text-file import. The existing payload validator still limits accepted content to HTTPS subscription links and VLESS/VMess/Trojan/Shadowsocks share links; OpenVPN and `.ovpn` are not implemented.
+
 ## Collaboration contract
 
 The repository's `AGENTS.md` is the mandatory operating contract. Before prioritizing work, apply the collaborator-priority test stated there. The short version: load project memory and `docs/TASK_TEMPLATE.md` first, verify current source, work on isolated branches, record scope and evidence, show complete diffs, open PRs, and do not merge or release without explicit approval.

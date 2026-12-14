@@ -427,9 +427,34 @@ The project/repository task namespace scan now owns both `os.scandir` iterators 
 
 ## Latest submitted application snapshot — JET VPN 2.6.15+315 (Phase 3 test)
 
-- Source branch: `test/jet-vpn-2.6.15-phase3-20261213`; PR #207 is open and not merged.
+- Source branch: `test/jet-vpn-2.6.15-phase3-20261213`; PR #207 was merged into `main` as `6abc730d5df999130c784f4c38fbcc30105dd052` after successful CI and device testing.
 - Submitted source imported from Release Center: `main.dart` blob `3b97447ec7585204f9e482854c3d321aa9d2139e`; `pubspec.yaml` version `2.6.15+315`.
 - Source metrics: 12,528 lines / 515,977 UTF-8 bytes / 490,799 Unicode code points.
 - Phase 3 scope in this submission: saved JET account profile listing and activation, username/subscription URL copy, expandable account server list, guest local-session shell, and explicit logout/return-to-login flow.
-- Phase 0–2 behavior is carried forward from the Phase 2 validation branch. Device validation is pending; CI success is not yet established.
-- No merge, public release, backend, bot, payment, or server change is included.
+- Phase 0–2 behavior is carried forward from the Phase 2 validation branch. Phase 3 was device-tested successfully and its required CI checks passed.
+- No public release, backend, bot, payment, or server change was included.
+
+
+## JET VPN 2.6.16+316 — Phase 4 validation intake (2026-12-14)
+
+- Release Center source: `app-release-center/inbox/jet-vpn/drop` (`main.dart` + `pubspec.yaml`).
+- Validation branch: `test/jet-vpn-2.6.16-phase4-20261214`, based on Phase 3 merge commit `6abc730d5df999130c784f4c38fbcc30105dd052` (PR #208).
+- App version: `2.6.16+316`; source blob: `6173fc05b13c0f47a433cfa70b6443bae1b91bdd`.
+- Source metrics: 12,665 lines / 523,059 UTF-8 bytes / 497,377 Unicode code points.
+- Phase 4 submitted scope: dynamic installed-app discovery for `انتخاب من` tunnel mode, improved account-gating prompts for guest/local mode, refreshed manual-server card, and reorganized settings UI.
+- Existing helper files and dependencies are reused; no dependency additions or lockfile changes. No QR scanner or local configuration file-import flow is included in this submission.
+- Android package visibility uses `QUERY_ALL_PACKAGES`; verify on device and assess distribution-policy requirements before public/store release.
+- Test-only branch. CI and device validation pending; no merge or public release.
+
+
+## JET VPN 2.6.17+317 — QR and local-config file intake (2026-12-14)
+
+- Release Center inputs: `app-release-center/inbox/jet-vpn/drop/main.dart` and `pubspec.yaml`; source blobs `95da7a0d998885825de5eeaea90e4ba7b020ef93` and `8fe5165a58bb8e622536becb6c03b22857377a1d`.
+- Test branch: `test/jet-vpn-2.6.16-phase4-20261214`, continuing the Phase 4 branch after the user confirmed its APK works. Source-import commit: `db8accfa083d8f56b30163ac9a8d7a779b502a77`; nullable account-gate compile correction: `3dd4c9793bdabd047a19f683df4f1d509f31f598`; PR #208 remains open and test-only.
+- App version: `2.6.17+317`. Source metrics: 12,887 lines / 531,920 UTF-8 bytes / 505,880 Unicode code points.
+- Added local-config intake paths: live camera QR scan, QR decode from a gallery image, and text-file import (`.txt`, `.conf`, `.json`, `.sub`, `.yaml`, `.yml`). Imported payloads are passed through the existing local-config payload validator and then the existing save flow. Local profiles also gain a copy-to-clipboard action for their stored raw config; the settings panel is reorganized and the empty-server action now gives a specific message.
+- Added dependencies: `mobile_scanner 5.2.3`, `image_picker 1.1.2`, and `file_picker 8.1.7`. Existing helper files are reused; no new helper Dart files were required.
+- Scope boundary: supported payloads remain HTTPS subscription links and VLESS/VMess/Trojan/Shadowsocks share links. This change does **not** add OpenVPN or `.ovpn` support; the file picker does not accept `.ovpn`.
+- Phase 4 device test was confirmed successful by the user. CI/build passed in run `49278329080` on code head `fbec717dcb09bc41a627d71775d03aa75171682d`; user device test remains pending. No backend, bot, payment, server, V2Ray engine, production release, or merge was performed.
+- CI passed Flutter static analysis and application tests, built the debug smoke APK, built the arm64 release-mode validation APK, and verified the test package identity (`com.jetconfig.vpn.jetconfig_vpn.validation`), label (`JET VPN TEST`), APK signature, and sole native ABI (`arm64-v8a`).
+- Validation APK artifact: `JET-VPN-TEST-arm64-validation-847`, artifact ID `16746782784`, 67,448,324 bytes. Extracted APK SHA-256: `bec2bd010d268a54ce679d9ad641326b4cc6201e61ea27226a9b15b384dd3ad7`.

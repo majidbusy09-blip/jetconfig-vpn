@@ -4,10 +4,10 @@
   "analysis_mode": "lexical",
   "source": {
     "path": "lib/main.dart",
-    "git_blob_sha": "3b97447ec7585204f9e482854c3d321aa9d2139e",
-    "utf8_bytes": 515977,
-    "unicode_code_points": 490799,
-    "lines": 12528
+    "git_blob_sha": "95da7a0d998885825de5eeaea90e4ba7b020ef93",
+    "utf8_bytes": 531920,
+    "unicode_code_points": 505880,
+    "lines": 12887
   },
   "imports": [
     {
@@ -87,2738 +87,2897 @@
     },
     {
       "directive": "import",
-      "uri": "recovery_policy.dart",
+      "uri": "package:mobile_scanner/mobile_scanner.dart",
       "line": 16
     },
     {
       "directive": "import",
-      "uri": "live_connection_policy.dart",
+      "uri": "package:image_picker/image_picker.dart",
       "line": 17
     },
     {
       "directive": "import",
-      "uri": "live_connection_verifier.dart",
+      "uri": "package:file_picker/file_picker.dart",
       "line": 18
+    },
+    {
+      "directive": "import",
+      "uri": "recovery_policy.dart",
+      "line": 19
+    },
+    {
+      "directive": "import",
+      "uri": "live_connection_policy.dart",
+      "line": 20
+    },
+    {
+      "directive": "import",
+      "uri": "live_connection_verifier.dart",
+      "line": 21
     }
   ],
   "symbols": [
     {
       "kind": "callable",
       "name": "main",
-      "line": 20,
+      "line": 23,
       "reference_count": 1
     },
     {
       "kind": "class",
       "name": "JetUiTheme",
-      "line": 43,
+      "line": 46,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "JetUiTheme",
-      "line": 59,
+      "line": 62,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "byId",
-      "line": 110,
+      "line": 113,
       "reference_count": 6
     },
     {
       "kind": "class",
       "name": "_NeonArcPainter",
-      "line": 119,
+      "line": 122,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "paint",
-      "line": 126,
+      "line": 129,
       "reference_count": 7
     },
     {
       "kind": "callable",
       "name": "shouldRepaint",
-      "line": 143,
+      "line": 146,
       "reference_count": 3
     },
     {
       "kind": "class",
       "name": "_OrbitDotsPainter",
-      "line": 293,
+      "line": 296,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "paint",
-      "line": 299,
+      "line": 302,
       "reference_count": 7
     },
     {
       "kind": "callable",
       "name": "shouldRepaint",
-      "line": 314,
+      "line": 317,
       "reference_count": 3
     },
     {
       "kind": "class",
       "name": "_NeonArcsPainter",
-      "line": 319,
+      "line": 322,
       "reference_count": 4
     },
     {
       "kind": "callable",
       "name": "paint",
-      "line": 326,
+      "line": 329,
       "reference_count": 7
     },
     {
       "kind": "callable",
       "name": "shouldRepaint",
-      "line": 348,
+      "line": 351,
       "reference_count": 3
     },
     {
       "kind": "class",
       "name": "ServerModel",
-      "line": 353,
+      "line": 356,
       "reference_count": 20
     },
     {
       "kind": "callable",
       "name": "ServerModel",
-      "line": 375,
+      "line": 378,
       "reference_count": 20
     },
     {
       "kind": "class",
+      "name": "_JetQrScanPage",
+      "line": 390,
+      "reference_count": 5
+    },
+    {
+      "kind": "callable",
+      "name": "_JetQrScanPage",
+      "line": 391,
+      "reference_count": 5
+    },
+    {
+      "kind": "callable",
+      "name": "_JetQrScanPageState",
+      "line": 394,
+      "reference_count": 2
+    },
+    {
+      "kind": "class",
+      "name": "_JetQrScanPageState",
+      "line": 397,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "dispose",
+      "line": 406,
+      "reference_count": 12
+    },
+    {
+      "kind": "callable",
+      "name": "_onDetect",
+      "line": 411,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "build",
+      "line": 423,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "Directionality",
+      "line": 424,
+      "reference_count": 29
+    },
+    {
+      "kind": "class",
       "name": "JetConfigApp",
-      "line": 385,
+      "line": 466,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "JetConfigApp",
-      "line": 386,
+      "line": 467,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "build",
-      "line": 389,
-      "reference_count": 2
+      "line": 470,
+      "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "MaterialApp",
-      "line": 390,
+      "line": 471,
       "reference_count": 1
     },
     {
       "kind": "class",
       "name": "MainVpnScreen",
-      "line": 403,
+      "line": 484,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "MainVpnScreen",
-      "line": 404,
+      "line": 485,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "_MainVpnScreenState",
-      "line": 407,
+      "line": 488,
       "reference_count": 2
     },
     {
       "kind": "class",
       "name": "_MainVpnScreenState",
-      "line": 410,
+      "line": 491,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_disconnectSameAsMainButton",
-      "line": 495,
+      "line": 576,
       "reference_count": 9
     },
     {
       "kind": "callable",
       "name": "initState",
-      "line": 674,
+      "line": 755,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_cleanupInstalledUpdateIfNeeded",
-      "line": 700,
+      "line": 781,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_initCore",
-      "line": 705,
+      "line": 786,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_ensureLocalHttpInbound",
-      "line": 714,
+      "line": 795,
       "reference_count": 4
     },
     {
       "kind": "callable",
       "name": "jsonEncode",
-      "line": 793,
+      "line": 874,
       "reference_count": 6
     },
     {
       "kind": "callable",
       "name": "_prepareConfigForCore",
-      "line": 799,
+      "line": 880,
       "reference_count": 4
     },
     {
       "kind": "callable",
       "name": "_ensureLocalHttpInbound",
-      "line": 809,
+      "line": 890,
       "reference_count": 4
     },
     {
       "kind": "callable",
       "name": "_ensureLocalHttpInbound",
-      "line": 829,
+      "line": 910,
       "reference_count": 4
     },
     {
       "kind": "callable",
       "name": "_ensureLocalHttpInbound",
-      "line": 832,
+      "line": 913,
       "reference_count": 4
     },
     {
       "kind": "callable",
       "name": "_injectIranDomainDirectRules",
-      "line": 841,
+      "line": 922,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_expandRelatedPackages",
-      "line": 1271,
+      "line": 1352,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_familyOf",
-      "line": 1284,
+      "line": 1365,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_loadCachedTunnelBypass",
-      "line": 1295,
+      "line": 1376,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_applyTunnelBypassMap",
-      "line": 1308,
+      "line": 1389,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_refreshTunnelBypassIfNeeded",
-      "line": 1336,
+      "line": 1417,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_blockedAppsForConnect",
-      "line": 1360,
+      "line": 1441,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_statusMeansConnected",
-      "line": 1417,
+      "line": 1498,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "_statusMeansDisconnected",
-      "line": 1422,
+      "line": 1503,
       "reference_count": 4
     },
     {
       "kind": "callable",
       "name": "_stopVpnCore",
-      "line": 1435,
+      "line": 1516,
       "reference_count": 1
     },
     {
       "kind": "callable",
       "name": "_connLog",
-      "line": 1447,
+      "line": 1528,
       "reference_count": 43
     },
     {
       "kind": "callable",
       "name": "_maskSupportUsername",
-      "line": 1461,
+      "line": 1542,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_supportField",
-      "line": 1468,
+      "line": 1549,
       "reference_count": 11
     },
     {
       "kind": "callable",
       "name": "_buildSubscriptionDiagnosticLines",
-      "line": 1476,
+      "line": 1557,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_buildSupportDiagnosticReport",
-      "line": 1523,
+      "line": 1604,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_persistWantConnected",
-      "line": 1564,
+      "line": 1645,
       "reference_count": 4
     },
     {
       "kind": "callable",
       "name": "_clearStaleNativeStopFlags",
-      "line": 1575,
+      "line": 1656,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_peekNativeUserStop",
-      "line": 1592,
+      "line": 1673,
       "reference_count": 8
     },
     {
       "kind": "callable",
       "name": "_applyUserDisconnect",
-      "line": 1633,
+      "line": 1714,
       "reference_count": 4
     },
     {
       "kind": "callable",
       "name": "_disconnectSameAsMainButton",
-      "line": 1668,
+      "line": 1749,
       "reference_count": 9
     },
     {
       "kind": "callable",
       "name": "_requestSmartRecovery",
-      "line": 1694,
+      "line": 1775,
       "reference_count": 8
     },
     {
       "kind": "callable",
       "name": "_startNativeStopPoll",
-      "line": 1711,
+      "line": 1792,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "_disconnectSameAsMainButton",
-      "line": 1726,
+      "line": 1807,
       "reference_count": 9
     },
     {
       "kind": "callable",
       "name": "_stopNativeStopPoll",
-      "line": 1732,
+      "line": 1813,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "_verifyLiveConnection",
-      "line": 1746,
+      "line": 1827,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "_httpGetIp",
-      "line": 1843,
+      "line": 1924,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "parseIp",
-      "line": 1853,
+      "line": 1934,
       "reference_count": 7
     },
     {
       "kind": "callable",
       "name": "_fetchCurrentIp",
-      "line": 1987,
+      "line": 2068,
       "reference_count": 6
     },
     {
       "kind": "callable",
       "name": "dispose",
-      "line": 2033,
-      "reference_count": 8
+      "line": 2114,
+      "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "_formatBytes",
-      "line": 2044,
+      "line": 2125,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_getDisplayRemaining",
-      "line": 2060,
+      "line": 2141,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_shouldShowSosHelp",
-      "line": 2080,
+      "line": 2161,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_confirmAndRequestSos",
-      "line": 2085,
+      "line": 2166,
       "reference_count": 1
     },
     {
       "kind": "callable",
       "name": "Directionality",
-      "line": 2095,
-      "reference_count": 27
+      "line": 2176,
+      "reference_count": 29
     },
     {
       "kind": "callable",
       "name": "_requestSosEmergency",
-      "line": 2139,
+      "line": 2220,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_requestSosEmergency",
-      "line": 2143,
+      "line": 2224,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_fetchUserData",
-      "line": 2197,
+      "line": 2278,
       "reference_count": 15
     },
     {
       "kind": "callable",
       "name": "_shouldShowRenewInBot",
-      "line": 2213,
+      "line": 2294,
       "reference_count": 8
     },
     {
       "kind": "callable",
       "name": "_needsShopAttention",
-      "line": 2264,
+      "line": 2345,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_shouldShowRenewInBot",
-      "line": 2268,
+      "line": 2349,
       "reference_count": 8
     },
     {
       "kind": "callable",
       "name": "_showDashboardShopCards",
-      "line": 2272,
+      "line": 2353,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_shouldShowRenewInBot",
-      "line": 2277,
+      "line": 2358,
       "reference_count": 8
     },
     {
       "kind": "callable",
       "name": "_isTestUsername",
-      "line": 2280,
+      "line": 2361,
       "reference_count": 7
     },
     {
       "kind": "callable",
       "name": "_isSubscriptionExpired",
-      "line": 2296,
+      "line": 2377,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_isSubscriptionNearEnd",
-      "line": 2339,
+      "line": 2420,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_maybeShowSubscriptionAlert",
-      "line": 2389,
+      "line": 2470,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_showSubscriptionDialog",
-      "line": 2408,
+      "line": 2489,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_showSubscriptionDialog",
-      "line": 2416,
+      "line": 2497,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_showSubscriptionDialog",
-      "line": 2419,
+      "line": 2500,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "Directionality",
-      "line": 2484,
-      "reference_count": 27
+      "line": 2565,
+      "reference_count": 29
     },
     {
       "kind": "callable",
       "name": "_getDisplayTotal",
-      "line": 2517,
+      "line": 2598,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "pick",
-      "line": 2519,
+      "line": 2600,
       "reference_count": 10
     },
     {
       "kind": "callable",
       "name": "_getDisplayExpire",
-      "line": 2555,
+      "line": 2636,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_showToast",
-      "line": 2609,
-      "reference_count": 133
+      "line": 2690,
+      "reference_count": 137
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 2620,
-      "reference_count": 234
+      "line": 2701,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "_persistProfiles",
-      "line": 2651,
+      "line": 2732,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_loadProfilesFromPrefs",
-      "line": 2656,
+      "line": 2737,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_upsertProfile",
-      "line": 2697,
+      "line": 2778,
       "reference_count": 8
     },
     {
       "kind": "callable",
       "name": "_persistProfiles",
-      "line": 2713,
+      "line": 2794,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_deleteProfile",
-      "line": 2716,
+      "line": 2797,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_persistProfiles",
-      "line": 2719,
+      "line": 2800,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_clearActiveSession",
-      "line": 2723,
+      "line": 2804,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_activateProfile",
-      "line": 2726,
+      "line": 2807,
       "reference_count": 6
     },
     {
       "kind": "callable",
       "name": "_clearActiveSession",
-      "line": 2731,
+      "line": 2812,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_activateProfile",
-      "line": 2777,
+      "line": 2858,
       "reference_count": 6
     },
     {
       "kind": "callable",
       "name": "_upsertProfile",
-      "line": 2812,
+      "line": 2893,
       "reference_count": 8
     },
     {
       "kind": "callable",
       "name": "_fetchUserData",
-      "line": 2814,
+      "line": 2895,
       "reference_count": 15
     },
     {
       "kind": "callable",
       "name": "_loadSavedPreferences",
-      "line": 2818,
+      "line": 2899,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_loadProfilesFromPrefs",
-      "line": 2820,
+      "line": 2901,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_loadLocalConfigsFromPrefs",
-      "line": 2821,
+      "line": 2902,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_restoreLocalConfigAfterLoad",
-      "line": 2922,
+      "line": 3003,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_restoreLocalConfigAfterLoad",
-      "line": 2943,
+      "line": 3024,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_saveUiTheme",
-      "line": 3012,
+      "line": 3093,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_savePrefBool",
-      "line": 3019,
+      "line": 3100,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "_stableServerId",
-      "line": 3027,
+      "line": 3108,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_saveSelectedServer",
-      "line": 3047,
-      "reference_count": 9
-    },
-    {
-      "kind": "callable",
-      "name": "_indexOfSavedServerFromPrefs",
-      "line": 3059,
-      "reference_count": 4
-    },
-    {
-      "kind": "callable",
-      "name": "_saveTunnelMode",
-      "line": 3093,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_toggleConnect",
-      "line": 3110,
-      "reference_count": 9
-    },
-    {
-      "kind": "callable",
-      "name": "_toggleConnect",
-      "line": 3112,
-      "reference_count": 9
-    },
-    {
-      "kind": "callable",
-      "name": "_saveSelectedVpnPackages",
-      "line": 3116,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_toggleConnect",
-      "line": 3126,
-      "reference_count": 9
-    },
-    {
-      "kind": "callable",
-      "name": "_toggleConnect",
       "line": 3128,
       "reference_count": 9
     },
     {
       "kind": "callable",
-      "name": "_showSelectedAppsSheet",
-      "line": 3132,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "addPkg",
-      "line": 3207,
-      "reference_count": 6
-    },
-    {
-      "kind": "callable",
-      "name": "sortCatalog",
-      "line": 3294,
+      "name": "_indexOfSavedServerFromPrefs",
+      "line": 3140,
       "reference_count": 4
     },
     {
       "kind": "callable",
-      "name": "score",
-      "line": 3300,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "Directionality",
-      "line": 3327,
-      "reference_count": 27
-    },
-    {
-      "kind": "callable",
-      "name": "_openTelegram",
-      "line": 3496,
-      "reference_count": 7
-    },
-    {
-      "kind": "callable",
-      "name": "launchUrl",
-      "line": 3509,
-      "reference_count": 4
-    },
-    {
-      "kind": "callable",
-      "name": "_clientUserAgent",
-      "line": 3518,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "_registerClientOnPanel",
-      "line": 3535,
+      "name": "_saveTunnelMode",
+      "line": 3174,
       "reference_count": 2
     },
     {
       "kind": "callable",
-      "name": "_getOrCreateDeviceId",
-      "line": 3556,
-      "reference_count": 5
-    },
-    {
-      "kind": "callable",
-      "name": "_loadTickets",
-      "line": 3568,
-      "reference_count": 4
-    },
-    {
-      "kind": "callable",
-      "name": "_createTicket",
-      "line": 3593,
-      "reference_count": 1
-    },
-    {
-      "kind": "callable",
-      "name": "_loadTickets",
-      "line": 3620,
-      "reference_count": 4
-    },
-    {
-      "kind": "callable",
-      "name": "_openTicketThread",
-      "line": 3629,
-      "reference_count": 4
-    },
-    {
-      "kind": "callable",
-      "name": "showModalBottomSheet",
-      "line": 3675,
-      "reference_count": 13
-    },
-    {
-      "kind": "callable",
-      "name": "Padding",
-      "line": 3683,
-      "reference_count": 51
-    },
-    {
-      "kind": "callable",
-      "name": "_openSupportTicketsSheet",
-      "line": 3796,
-      "reference_count": 5
-    },
-    {
-      "kind": "callable",
-      "name": "_loadTickets",
-      "line": 3797,
-      "reference_count": 4
-    },
-    {
-      "kind": "callable",
-      "name": "showModalBottomSheet",
-      "line": 3803,
-      "reference_count": 13
-    },
-    {
-      "kind": "callable",
-      "name": "Padding",
-      "line": 3811,
-      "reference_count": 51
-    },
-    {
-      "kind": "callable",
-      "name": "_syncAppServicesFromApi",
-      "line": 4018,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_upsertProfile",
-      "line": 4040,
-      "reference_count": 8
-    },
-    {
-      "kind": "callable",
-      "name": "_registerAppAccount",
-      "line": 4046,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_upsertProfile",
-      "line": 4069,
-      "reference_count": 8
-    },
-    {
-      "kind": "callable",
-      "name": "_hasActiveSubscription",
-      "line": 4093,
-      "reference_count": 16
-    },
-    {
-      "kind": "callable",
-      "name": "_restorePendingPayToken",
-      "line": 4139,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_savePendingPayToken",
-      "line": 4149,
-      "reference_count": 4
-    },
-    {
-      "kind": "callable",
-      "name": "didChangeAppLifecycleState",
-      "line": 4163,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_restoreWantConnectedAfterLoad",
-      "line": 4190,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_verifyLiveConnection",
-      "line": 4211,
-      "reference_count": 5
-    },
-    {
-      "kind": "callable",
-      "name": "_persistWantConnected",
-      "line": 4252,
-      "reference_count": 4
-    },
-    {
-      "kind": "callable",
-      "name": "_reconcileVpnStateOnResume",
-      "line": 4265,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_clearStaleNativeStopFlags",
-      "line": 4290,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_disconnectSameAsMainButton",
-      "line": 4293,
-      "reference_count": 9
-    },
-    {
-      "kind": "callable",
-      "name": "_disconnectSameAsMainButton",
-      "line": 4296,
-      "reference_count": 9
-    },
-    {
-      "kind": "callable",
-      "name": "_verifyLiveConnection",
-      "line": 4366,
-      "reference_count": 5
-    },
-    {
-      "kind": "callable",
-      "name": "_watchPaymentStatus",
-      "line": 4378,
-      "reference_count": 4
-    },
-    {
-      "kind": "callable",
-      "name": "_claimFreeTest",
-      "line": 4482,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "SafeArea",
-      "line": 4536,
-      "reference_count": 12
-    },
-    {
-      "kind": "callable",
-      "name": "_upsertProfile",
-      "line": 4608,
-      "reference_count": 8
-    },
-    {
-      "kind": "callable",
-      "name": "_fetchUserData",
-      "line": 4612,
-      "reference_count": 15
-    },
-    {
-      "kind": "callable",
-      "name": "_fetchUserData",
-      "line": 4615,
-      "reference_count": 15
-    },
-    {
-      "kind": "callable",
-      "name": "_openRenewPlans",
-      "line": 4630,
-      "reference_count": 5
-    },
-    {
-      "kind": "callable",
-      "name": "Directionality",
-      "line": 4647,
-      "reference_count": 27
-    },
-    {
-      "kind": "callable",
-      "name": "Directionality",
-      "line": 4709,
-      "reference_count": 27
-    },
-    {
-      "kind": "callable",
-      "name": "_openShopCenter",
-      "line": 4784,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "showModalBottomSheet",
-      "line": 4800,
-      "reference_count": 13
-    },
-    {
-      "kind": "callable",
-      "name": "StatefulBuilder",
-      "line": 4808,
-      "reference_count": 7
-    },
-    {
-      "kind": "callable",
-      "name": "Directionality",
-      "line": 4810,
-      "reference_count": 27
-    },
-    {
-      "kind": "callable",
-      "name": "_shopTabChip",
-      "line": 4973,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "Material",
-      "line": 4979,
-      "reference_count": 19
-    },
-    {
-      "kind": "callable",
-      "name": "_loadDismissedNotifs",
-      "line": 5001,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_persistDismissedNotifs",
-      "line": 5011,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "_dismissNotification",
-      "line": 5018,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_persistDismissedNotifs",
-      "line": 5021,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "_dismissAllNotifications",
-      "line": 5032,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_persistDismissedNotifs",
-      "line": 5037,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "_fetchAppNotifications",
-      "line": 5046,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "_loadDismissedNotifs",
-      "line": 5049,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_openNotificationsCenter",
-      "line": 5077,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_fetchAppNotifications",
-      "line": 5078,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "showModalBottomSheet",
-      "line": 5081,
-      "reference_count": 13
-    },
-    {
-      "kind": "callable",
-      "name": "Directionality",
-      "line": 5087,
-      "reference_count": 27
-    },
-    {
-      "kind": "callable",
-      "name": "_markNotifRead",
-      "line": 5218,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "_markAllNotifsRead",
-      "line": 5234,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "_openPurchasePlans",
-      "line": 5250,
-      "reference_count": 8
-    },
-    {
-      "kind": "callable",
-      "name": "Directionality",
-      "line": 5289,
-      "reference_count": 27
-    },
-    {
-      "kind": "callable",
-      "name": "_planTile",
-      "line": 5355,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "Padding",
-      "line": 5371,
-      "reference_count": 51
-    },
-    {
-      "kind": "callable",
-      "name": "_createInvoiceAndPay",
-      "line": 5407,
-      "reference_count": 6
-    },
-    {
-      "kind": "callable",
-      "name": "Directionality",
-      "line": 5445,
-      "reference_count": 27
-    },
-    {
-      "kind": "callable",
-      "name": "_fetchUserData",
-      "line": 5514,
-      "reference_count": 15
-    },
-    {
-      "kind": "callable",
-      "name": "_upsertProfile",
-      "line": 5549,
-      "reference_count": 8
-    },
-    {
-      "kind": "callable",
-      "name": "_saveSelectedServer",
-      "line": 5592,
-      "reference_count": 9
-    },
-    {
-      "kind": "callable",
-      "name": "_maybeShowSubscriptionAlert",
-      "line": 5610,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_testTcpPing",
-      "line": 5663,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_testRealDelay",
-      "line": 5682,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "Function",
-      "line": 5704,
-      "reference_count": 1
-    },
-    {
-      "kind": "callable",
-      "name": "worker",
-      "line": 5709,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "fn",
-      "line": 5713,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_sortServersByPing",
-      "line": 5720,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "_preferLastServerOrFallback",
-      "line": 5746,
-      "reference_count": 4
-    },
-    {
-      "kind": "callable",
-      "name": "_saveSelectedServer",
-      "line": 5760,
-      "reference_count": 9
-    },
-    {
-      "kind": "callable",
-      "name": "_saveSelectedServer",
-      "line": 5777,
-      "reference_count": 9
-    },
-    {
-      "kind": "callable",
-      "name": "_saveSelectedServer",
-      "line": 5782,
-      "reference_count": 9
-    },
-    {
-      "kind": "callable",
-      "name": "_pingAllServers",
-      "line": 5786,
-      "reference_count": 8
-    },
-    {
-      "kind": "callable",
-      "name": "_mapConcurrent",
-      "line": 5806,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_preferLastServerOrFallback",
-      "line": 5816,
-      "reference_count": 4
-    },
-    {
-      "kind": "callable",
-      "name": "_checkActivePing",
-      "line": 5837,
-      "reference_count": 1
-    },
-    {
-      "kind": "callable",
-      "name": "_selectSmartBestServer",
-      "line": 5850,
-      "reference_count": 6
-    },
-    {
-      "kind": "callable",
-      "name": "_saveSelectedServer",
-      "line": 5883,
-      "reference_count": 9
-    },
-    {
-      "kind": "callable",
-      "name": "_stopHealthWatch",
-      "line": 5887,
-      "reference_count": 9
-    },
-    {
-      "kind": "callable",
-      "name": "_startHealthWatch",
-      "line": 5893,
-      "reference_count": 15
-    },
-    {
-      "kind": "callable",
-      "name": "_hasDeviceNetwork",
-      "line": 5911,
-      "reference_count": 8
-    },
-    {
-      "kind": "callable",
-      "name": "_canAttemptRecovery",
-      "line": 5926,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "_noteRecoveryAttempt",
-      "line": 5936,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_healthTick",
-      "line": 5946,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "_disconnectSameAsMainButton",
-      "line": 5956,
-      "reference_count": 9
-    },
-    {
-      "kind": "callable",
-      "name": "_disconnectSameAsMainButton",
-      "line": 6021,
-      "reference_count": 9
-    },
-    {
-      "kind": "callable",
-      "name": "_disconnectSameAsMainButton",
-      "line": 6059,
-      "reference_count": 9
-    },
-    {
-      "kind": "callable",
-      "name": "_scheduleSmartRecovery",
-      "line": 6080,
-      "reference_count": 3
-    },
-    {
-      "kind": "callable",
-      "name": "_runSmartRecovery",
-      "line": 6112,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "_pingAllServers",
-      "line": 6168,
-      "reference_count": 8
-    },
-    {
-      "kind": "callable",
-      "name": "_selectSmartBestServer",
-      "line": 6170,
-      "reference_count": 6
-    },
-    {
-      "kind": "callable",
-      "name": "_selectSmartBestServer",
-      "line": 6173,
-      "reference_count": 6
-    },
-    {
-      "kind": "callable",
-      "name": "_fetchUserData",
-      "line": 6192,
-      "reference_count": 15
-    },
-    {
-      "kind": "callable",
-      "name": "_pingAllServers",
-      "line": 6199,
-      "reference_count": 8
-    },
-    {
-      "kind": "callable",
-      "name": "_selectSmartBestServer",
-      "line": 6200,
-      "reference_count": 6
-    },
-    {
-      "kind": "callable",
-      "name": "_waitUntilVerified",
-      "line": 6253,
-      "reference_count": 5
-    },
-    {
-      "kind": "callable",
-      "name": "_startCoreOnIndex",
-      "line": 6273,
-      "reference_count": 5
-    },
-    {
-      "kind": "callable",
-      "name": "_saveSelectedServer",
-      "line": 6321,
+      "name": "_toggleConnect",
+      "line": 3191,
       "reference_count": 9
     },
     {
       "kind": "callable",
       "name": "_toggleConnect",
-      "line": 6329,
+      "line": 3193,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_saveSelectedVpnPackages",
+      "line": 3197,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_toggleConnect",
+      "line": 3207,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_toggleConnect",
+      "line": 3209,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_showSelectedAppsSheet",
+      "line": 3213,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "addPkg",
+      "line": 3288,
+      "reference_count": 6
+    },
+    {
+      "kind": "callable",
+      "name": "sortCatalog",
+      "line": 3375,
+      "reference_count": 4
+    },
+    {
+      "kind": "callable",
+      "name": "score",
+      "line": 3381,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "Directionality",
+      "line": 3408,
+      "reference_count": 29
+    },
+    {
+      "kind": "callable",
+      "name": "_openTelegram",
+      "line": 3577,
+      "reference_count": 7
+    },
+    {
+      "kind": "callable",
+      "name": "launchUrl",
+      "line": 3590,
+      "reference_count": 4
+    },
+    {
+      "kind": "callable",
+      "name": "_clientUserAgent",
+      "line": 3599,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "_registerClientOnPanel",
+      "line": 3616,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_getOrCreateDeviceId",
+      "line": 3637,
+      "reference_count": 5
+    },
+    {
+      "kind": "callable",
+      "name": "_loadTickets",
+      "line": 3649,
+      "reference_count": 4
+    },
+    {
+      "kind": "callable",
+      "name": "_createTicket",
+      "line": 3674,
+      "reference_count": 1
+    },
+    {
+      "kind": "callable",
+      "name": "_loadTickets",
+      "line": 3701,
+      "reference_count": 4
+    },
+    {
+      "kind": "callable",
+      "name": "_openTicketThread",
+      "line": 3710,
+      "reference_count": 4
+    },
+    {
+      "kind": "callable",
+      "name": "showModalBottomSheet",
+      "line": 3756,
+      "reference_count": 14
+    },
+    {
+      "kind": "callable",
+      "name": "Padding",
+      "line": 3764,
+      "reference_count": 52
+    },
+    {
+      "kind": "callable",
+      "name": "_openSupportTicketsSheet",
+      "line": 3877,
+      "reference_count": 5
+    },
+    {
+      "kind": "callable",
+      "name": "_loadTickets",
+      "line": 3878,
+      "reference_count": 4
+    },
+    {
+      "kind": "callable",
+      "name": "showModalBottomSheet",
+      "line": 3884,
+      "reference_count": 14
+    },
+    {
+      "kind": "callable",
+      "name": "Padding",
+      "line": 3892,
+      "reference_count": 52
+    },
+    {
+      "kind": "callable",
+      "name": "_syncAppServicesFromApi",
+      "line": 4099,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_upsertProfile",
+      "line": 4121,
+      "reference_count": 8
+    },
+    {
+      "kind": "callable",
+      "name": "_registerAppAccount",
+      "line": 4127,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_upsertProfile",
+      "line": 4150,
+      "reference_count": 8
+    },
+    {
+      "kind": "callable",
+      "name": "_hasActiveSubscription",
+      "line": 4174,
+      "reference_count": 16
+    },
+    {
+      "kind": "callable",
+      "name": "_restorePendingPayToken",
+      "line": 4220,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_savePendingPayToken",
+      "line": 4230,
+      "reference_count": 4
+    },
+    {
+      "kind": "callable",
+      "name": "didChangeAppLifecycleState",
+      "line": 4244,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_restoreWantConnectedAfterLoad",
+      "line": 4271,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_verifyLiveConnection",
+      "line": 4292,
+      "reference_count": 5
+    },
+    {
+      "kind": "callable",
+      "name": "_persistWantConnected",
+      "line": 4333,
+      "reference_count": 4
+    },
+    {
+      "kind": "callable",
+      "name": "_reconcileVpnStateOnResume",
+      "line": 4346,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_clearStaleNativeStopFlags",
+      "line": 4371,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_disconnectSameAsMainButton",
+      "line": 4374,
       "reference_count": 9
     },
     {
       "kind": "callable",
       "name": "_disconnectSameAsMainButton",
-      "line": 6334,
+      "line": 4377,
       "reference_count": 9
     },
     {
       "kind": "callable",
-      "name": "_fetchUserData",
-      "line": 6366,
-      "reference_count": 15
+      "name": "_verifyLiveConnection",
+      "line": 4447,
+      "reference_count": 5
     },
     {
       "kind": "callable",
-      "name": "_pingAllServers",
-      "line": 6379,
+      "name": "_watchPaymentStatus",
+      "line": 4459,
+      "reference_count": 4
+    },
+    {
+      "kind": "callable",
+      "name": "_claimFreeTest",
+      "line": 4563,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "_promptAccountGate",
+      "line": 4568,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_promptAccountGate",
+      "line": 4575,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "SafeArea",
+      "line": 4621,
+      "reference_count": 12
+    },
+    {
+      "kind": "callable",
+      "name": "_upsertProfile",
+      "line": 4693,
       "reference_count": 8
     },
     {
       "kind": "callable",
-      "name": "_selectSmartBestServer",
-      "line": 6383,
+      "name": "_fetchUserData",
+      "line": 4697,
+      "reference_count": 15
+    },
+    {
+      "kind": "callable",
+      "name": "_fetchUserData",
+      "line": 4700,
+      "reference_count": 15
+    },
+    {
+      "kind": "callable",
+      "name": "_openRenewPlans",
+      "line": 4715,
+      "reference_count": 5
+    },
+    {
+      "kind": "callable",
+      "name": "_promptAccountGate",
+      "line": 4720,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_promptAccountGate",
+      "line": 4727,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "Directionality",
+      "line": 4736,
+      "reference_count": 29
+    },
+    {
+      "kind": "callable",
+      "name": "Directionality",
+      "line": 4798,
+      "reference_count": 29
+    },
+    {
+      "kind": "callable",
+      "name": "_openShopCenter",
+      "line": 4873,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_promptAccountGate",
+      "line": 4878,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_promptAccountGate",
+      "line": 4883,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "showModalBottomSheet",
+      "line": 4893,
+      "reference_count": 14
+    },
+    {
+      "kind": "callable",
+      "name": "StatefulBuilder",
+      "line": 4901,
+      "reference_count": 8
+    },
+    {
+      "kind": "callable",
+      "name": "Directionality",
+      "line": 4903,
+      "reference_count": 29
+    },
+    {
+      "kind": "callable",
+      "name": "_shopTabChip",
+      "line": 5066,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "Material",
+      "line": 5072,
+      "reference_count": 19
+    },
+    {
+      "kind": "callable",
+      "name": "_loadDismissedNotifs",
+      "line": 5094,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_persistDismissedNotifs",
+      "line": 5104,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "_dismissNotification",
+      "line": 5111,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_persistDismissedNotifs",
+      "line": 5114,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "_dismissAllNotifications",
+      "line": 5125,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_persistDismissedNotifs",
+      "line": 5130,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "_fetchAppNotifications",
+      "line": 5139,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "_loadDismissedNotifs",
+      "line": 5142,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_openNotificationsCenter",
+      "line": 5170,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_fetchAppNotifications",
+      "line": 5171,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "showModalBottomSheet",
+      "line": 5174,
+      "reference_count": 14
+    },
+    {
+      "kind": "callable",
+      "name": "Directionality",
+      "line": 5180,
+      "reference_count": 29
+    },
+    {
+      "kind": "callable",
+      "name": "_markNotifRead",
+      "line": 5311,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "_markAllNotifsRead",
+      "line": 5327,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "_openPurchasePlans",
+      "line": 5343,
+      "reference_count": 8
+    },
+    {
+      "kind": "callable",
+      "name": "_promptAccountGate",
+      "line": 5348,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_promptAccountGate",
+      "line": 5353,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "Directionality",
+      "line": 5386,
+      "reference_count": 29
+    },
+    {
+      "kind": "callable",
+      "name": "_planTile",
+      "line": 5452,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "Padding",
+      "line": 5468,
+      "reference_count": 52
+    },
+    {
+      "kind": "callable",
+      "name": "_createInvoiceAndPay",
+      "line": 5504,
       "reference_count": 6
     },
     {
       "kind": "callable",
+      "name": "Directionality",
+      "line": 5542,
+      "reference_count": 29
+    },
+    {
+      "kind": "callable",
       "name": "_fetchUserData",
-      "line": 6394,
+      "line": 5611,
       "reference_count": 15
     },
     {
       "kind": "callable",
-      "name": "_pingAllServers",
-      "line": 6404,
+      "name": "_upsertProfile",
+      "line": 5646,
       "reference_count": 8
     },
     {
       "kind": "callable",
+      "name": "_saveSelectedServer",
+      "line": 5689,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_maybeShowSubscriptionAlert",
+      "line": 5707,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_testTcpPing",
+      "line": 5760,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_testRealDelay",
+      "line": 5779,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "Function",
+      "line": 5801,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "worker",
+      "line": 5806,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "fn",
+      "line": 5810,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_sortServersByPing",
+      "line": 5817,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "_preferLastServerOrFallback",
+      "line": 5843,
+      "reference_count": 4
+    },
+    {
+      "kind": "callable",
+      "name": "_saveSelectedServer",
+      "line": 5857,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_saveSelectedServer",
+      "line": 5874,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_saveSelectedServer",
+      "line": 5879,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_pingAllServers",
+      "line": 5883,
+      "reference_count": 8
+    },
+    {
+      "kind": "callable",
+      "name": "_mapConcurrent",
+      "line": 5903,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_preferLastServerOrFallback",
+      "line": 5913,
+      "reference_count": 4
+    },
+    {
+      "kind": "callable",
+      "name": "_checkActivePing",
+      "line": 5934,
+      "reference_count": 1
+    },
+    {
+      "kind": "callable",
       "name": "_selectSmartBestServer",
-      "line": 6408,
+      "line": 5947,
       "reference_count": 6
     },
     {
       "kind": "callable",
       "name": "_saveSelectedServer",
-      "line": 6522,
+      "line": 5980,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_stopHealthWatch",
+      "line": 5984,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_startHealthWatch",
+      "line": 5990,
+      "reference_count": 15
+    },
+    {
+      "kind": "callable",
+      "name": "_hasDeviceNetwork",
+      "line": 6008,
+      "reference_count": 8
+    },
+    {
+      "kind": "callable",
+      "name": "_canAttemptRecovery",
+      "line": 6023,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "_noteRecoveryAttempt",
+      "line": 6033,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_healthTick",
+      "line": 6043,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "_disconnectSameAsMainButton",
+      "line": 6053,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_disconnectSameAsMainButton",
+      "line": 6118,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_disconnectSameAsMainButton",
+      "line": 6156,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_scheduleSmartRecovery",
+      "line": 6177,
+      "reference_count": 3
+    },
+    {
+      "kind": "callable",
+      "name": "_runSmartRecovery",
+      "line": 6209,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_pingAllServers",
+      "line": 6265,
+      "reference_count": 8
+    },
+    {
+      "kind": "callable",
+      "name": "_selectSmartBestServer",
+      "line": 6267,
+      "reference_count": 6
+    },
+    {
+      "kind": "callable",
+      "name": "_selectSmartBestServer",
+      "line": 6270,
+      "reference_count": 6
+    },
+    {
+      "kind": "callable",
+      "name": "_fetchUserData",
+      "line": 6289,
+      "reference_count": 15
+    },
+    {
+      "kind": "callable",
+      "name": "_pingAllServers",
+      "line": 6296,
+      "reference_count": 8
+    },
+    {
+      "kind": "callable",
+      "name": "_selectSmartBestServer",
+      "line": 6297,
+      "reference_count": 6
+    },
+    {
+      "kind": "callable",
+      "name": "_waitUntilVerified",
+      "line": 6350,
+      "reference_count": 5
+    },
+    {
+      "kind": "callable",
+      "name": "_startCoreOnIndex",
+      "line": 6370,
+      "reference_count": 5
+    },
+    {
+      "kind": "callable",
+      "name": "_saveSelectedServer",
+      "line": 6418,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_toggleConnect",
+      "line": 6426,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_disconnectSameAsMainButton",
+      "line": 6431,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "_fetchUserData",
+      "line": 6463,
+      "reference_count": 15
+    },
+    {
+      "kind": "callable",
+      "name": "_pingAllServers",
+      "line": 6476,
+      "reference_count": 8
+    },
+    {
+      "kind": "callable",
+      "name": "_selectSmartBestServer",
+      "line": 6480,
+      "reference_count": 6
+    },
+    {
+      "kind": "callable",
+      "name": "_fetchUserData",
+      "line": 6491,
+      "reference_count": 15
+    },
+    {
+      "kind": "callable",
+      "name": "_pingAllServers",
+      "line": 6501,
+      "reference_count": 8
+    },
+    {
+      "kind": "callable",
+      "name": "_selectSmartBestServer",
+      "line": 6505,
+      "reference_count": 6
+    },
+    {
+      "kind": "callable",
+      "name": "_saveSelectedServer",
+      "line": 6619,
       "reference_count": 9
     },
     {
       "kind": "callable",
       "name": "_openServerPicker",
-      "line": 6563,
+      "line": 6660,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "StatefulBuilder",
-      "line": 6571,
-      "reference_count": 7
+      "line": 6668,
+      "reference_count": 8
     },
     {
       "kind": "callable",
       "name": "Directionality",
-      "line": 6573,
-      "reference_count": 27
+      "line": 6670,
+      "reference_count": 29
     },
     {
       "kind": "callable",
       "name": "_buildNeonIpPill",
-      "line": 6694,
+      "line": 6791,
       "reference_count": 1
     },
     {
       "kind": "callable",
       "name": "Container",
-      "line": 6702,
-      "reference_count": 73
+      "line": 6799,
+      "reference_count": 75
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 6734,
-      "reference_count": 234
+      "line": 6831,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "_buildSubscriptionOverviewCard",
-      "line": 6768,
+      "line": 6865,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "Container",
-      "line": 6779,
-      "reference_count": 73
+      "line": 6876,
+      "reference_count": 75
     },
     {
       "kind": "callable",
       "name": "Icon",
-      "line": 6789,
-      "reference_count": 98
+      "line": 6886,
+      "reference_count": 104
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 6790,
-      "reference_count": 234
+      "line": 6887,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "detail",
-      "line": 6844,
+      "line": 6941,
       "reference_count": 4
     },
     {
       "kind": "callable",
       "name": "Expanded",
-      "line": 6848,
-      "reference_count": 49
+      "line": 6945,
+      "reference_count": 53
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 6853,
-      "reference_count": 234
+      "line": 6950,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 6868,
-      "reference_count": 234
+      "line": 6965,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "Container",
-      "line": 6880,
-      "reference_count": 73
+      "line": 6977,
+      "reference_count": 75
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 6916,
-      "reference_count": 234
+      "line": 7013,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 6927,
-      "reference_count": 234
+      "line": 7024,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 6938,
-      "reference_count": 234
+      "line": 7035,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "_buildDashboardActionTile",
-      "line": 6956,
+      "line": 7053,
       "reference_count": 7
     },
     {
       "kind": "callable",
       "name": "Material",
-      "line": 6967,
+      "line": 7064,
       "reference_count": 19
     },
     {
       "kind": "callable",
       "name": "_showAddProfileDialog",
-      "line": 7064,
+      "line": 7161,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "Directionality",
-      "line": 7071,
-      "reference_count": 27
+      "line": 7168,
+      "reference_count": 29
     },
     {
       "kind": "callable",
       "name": "_activateProfile",
-      "line": 7128,
+      "line": 7225,
       "reference_count": 6
     },
     {
       "kind": "callable",
       "name": "_showProfilesSheet",
-      "line": 7134,
+      "line": 7231,
       "reference_count": 4
     },
     {
       "kind": "callable",
       "name": "Directionality",
-      "line": 7144,
-      "reference_count": 27
+      "line": 7241,
+      "reference_count": 29
     },
     {
       "kind": "callable",
       "name": "_sectionLabel",
-      "line": 7287,
+      "line": 7384,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "Padding",
-      "line": 7288,
-      "reference_count": 51
+      "line": 7385,
+      "reference_count": 52
     },
     {
       "kind": "callable",
       "name": "_buildConnectionModeSwitch",
-      "line": 7304,
+      "line": 7401,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "side",
-      "line": 7305,
-      "reference_count": 15
+      "line": 7402,
+      "reference_count": 19
     },
     {
       "kind": "callable",
       "name": "Expanded",
-      "line": 7312,
-      "reference_count": 49
+      "line": 7409,
+      "reference_count": 53
     },
     {
       "kind": "callable",
       "name": "Column",
-      "line": 7354,
-      "reference_count": 59
+      "line": 7451,
+      "reference_count": 61
     },
     {
       "kind": "callable",
       "name": "_buildTunnelModeSwitch",
-      "line": 7405,
+      "line": 7502,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "chip",
-      "line": 7406,
+      "line": 7503,
       "reference_count": 4
     },
     {
       "kind": "callable",
       "name": "Expanded",
-      "line": 7413,
-      "reference_count": 49
+      "line": 7510,
+      "reference_count": 53
     },
     {
       "kind": "callable",
       "name": "Column",
-      "line": 7452,
-      "reference_count": 59
+      "line": 7549,
+      "reference_count": 61
     },
     {
       "kind": "callable",
       "name": "_buildSideTrafficChip",
-      "line": 7483,
+      "line": 7580,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "Container",
-      "line": 7489,
-      "reference_count": 73
+      "line": 7586,
+      "reference_count": 75
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 7511,
-      "reference_count": 234
+      "line": 7608,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 7522,
-      "reference_count": 234
+      "line": 7619,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "_buildConnectWithTraffic",
-      "line": 7532,
+      "line": 7629,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "Directionality",
-      "line": 7538,
-      "reference_count": 27
+      "line": 7635,
+      "reference_count": 29
     },
     {
       "kind": "callable",
       "name": "_build3DAnimatedButton",
-      "line": 7577,
+      "line": 7674,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "GestureDetector",
-      "line": 7584,
+      "line": 7681,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "GestureDetector",
-      "line": 7827,
+      "line": 7924,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "_idealHPad",
-      "line": 7957,
+      "line": 8054,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "_idealContentMaxWidth",
-      "line": 7966,
+      "line": 8063,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "_buildMainBody",
-      "line": 7972,
+      "line": 8069,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "Center",
-      "line": 7975,
-      "reference_count": 12
+      "line": 8072,
+      "reference_count": 13
     },
     {
       "kind": "callable",
       "name": "_buildLoginView",
-      "line": 7980,
+      "line": 8077,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "Center",
-      "line": 8001,
-      "reference_count": 12
+      "line": 8098,
+      "reference_count": 13
     },
     {
       "kind": "callable",
       "name": "_buildShopTab",
-      "line": 8005,
+      "line": 8102,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_buildSupportTab",
-      "line": 8007,
+      "line": 8104,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_buildMyConfigsTab",
-      "line": 8009,
+      "line": 8106,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_buildDashboardView",
-      "line": 8012,
+      "line": 8109,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_cycleShopBanner",
-      "line": 8016,
+      "line": 8113,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_planBadgeFromServer",
-      "line": 8032,
+      "line": 8129,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_planPriceInt",
-      "line": 8043,
+      "line": 8140,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_planOldPriceInt",
-      "line": 8049,
+      "line": 8146,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_planVolText",
-      "line": 8060,
+      "line": 8157,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_planDaysText",
-      "line": 8071,
+      "line": 8168,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_planDescFromServer",
-      "line": 8079,
+      "line": 8176,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_planLocationFromServer",
-      "line": 8088,
+      "line": 8185,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_ensureShopData",
-      "line": 8096,
+      "line": 8193,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_buyFeaturedPlan",
-      "line": 8219,
+      "line": 8316,
       "reference_count": 1
     },
     {
       "kind": "callable",
       "name": "_createInvoiceAndPay",
-      "line": 8225,
+      "line": 8322,
       "reference_count": 6
     },
     {
       "kind": "callable",
       "name": "_shopRenewTap",
-      "line": 8228,
+      "line": 8325,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_openRenewPlans",
-      "line": 8241,
+      "line": 8338,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "_buildShopPlanCard",
-      "line": 8244,
+      "line": 8341,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "Padding",
-      "line": 8263,
-      "reference_count": 51
+      "line": 8360,
+      "reference_count": 52
     },
     {
       "kind": "callable",
       "name": "_shopMetaChip",
-      "line": 8381,
+      "line": 8478,
       "reference_count": 4
     },
     {
       "kind": "callable",
       "name": "Container",
-      "line": 8382,
-      "reference_count": 73
+      "line": 8479,
+      "reference_count": 75
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 8392,
-      "reference_count": 234
+      "line": 8489,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "_buildShopTab",
-      "line": 8399,
+      "line": 8496,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "SafeArea",
-      "line": 8403,
+      "line": 8500,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "SafeArea",
-      "line": 8455,
+      "line": 8552,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "_shopCatChip",
-      "line": 8807,
+      "line": 8904,
       "reference_count": 1
     },
     {
       "kind": "callable",
       "name": "Padding",
-      "line": 8809,
-      "reference_count": 51
+      "line": 8906,
+      "reference_count": 52
     },
     {
       "kind": "callable",
       "name": "_buildSupportTab",
-      "line": 8821,
+      "line": 8918,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "expandCard",
-      "line": 8840,
+      "line": 8937,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "Container",
-      "line": 8842,
-      "reference_count": 73
+      "line": 8939,
+      "reference_count": 75
     },
     {
       "kind": "callable",
       "name": "SafeArea",
-      "line": 8868,
+      "line": 8965,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "_enterGuestLocalSession",
-      "line": 8997,
+      "line": 9094,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_returnToLoginScreen",
-      "line": 9022,
-      "reference_count": 5
+      "line": 9119,
+      "reference_count": 6
     },
     {
       "kind": "callable",
       "name": "_clearActiveSession",
-      "line": 9024,
+      "line": 9121,
       "reference_count": 3
     },
     {
       "kind": "callable",
+      "name": "_promptAccountGate",
+      "line": 9133,
+      "reference_count": 9
+    },
+    {
+      "kind": "callable",
+      "name": "Directionality",
+      "line": 9143,
+      "reference_count": 29
+    },
+    {
+      "kind": "callable",
+      "name": "_returnToLoginScreen",
+      "line": 9201,
+      "reference_count": 6
+    },
+    {
+      "kind": "callable",
       "name": "_switchBackToJetAccountServers",
-      "line": 9036,
+      "line": 9208,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_persistLocalConfigsMeta",
-      "line": 9046,
+      "line": 9218,
       "reference_count": 7
     },
     {
       "kind": "callable",
       "name": "_fetchUserData",
-      "line": 9047,
+      "line": 9219,
       "reference_count": 15
     },
     {
       "kind": "callable",
       "name": "_clearGuestLocalSession",
-      "line": 9051,
+      "line": 9223,
       "reference_count": 1
     },
     {
       "kind": "callable",
       "name": "_loadLocalConfigsFromPrefs",
-      "line": 9061,
+      "line": 9233,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_persistLocalConfigsMeta",
-      "line": 9110,
+      "line": 9282,
       "reference_count": 7
     },
     {
       "kind": "callable",
       "name": "_readLocalRaw",
-      "line": 9127,
-      "reference_count": 2
+      "line": 9299,
+      "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_writeLocalRaw",
-      "line": 9136,
+      "line": 9308,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_deleteLocalRaw",
-      "line": 9140,
+      "line": 9312,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_detectLocalConfigType",
-      "line": 9146,
-      "reference_count": 2
+      "line": 9318,
+      "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_countShareLinksInRaw",
-      "line": 9178,
+      "line": 9350,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "RegExp",
-      "line": 9179,
-      "reference_count": 29
+      "line": 9351,
+      "reference_count": 30
     },
     {
       "kind": "callable",
       "name": "_defaultNameForLocalRaw",
-      "line": 9185,
+      "line": 9357,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_addLocalConfig",
-      "line": 9204,
+      "line": 9376,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_writeLocalRaw",
-      "line": 9229,
+      "line": 9401,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_persistLocalConfigsMeta",
-      "line": 9246,
+      "line": 9418,
       "reference_count": 7
     },
     {
       "kind": "callable",
       "name": "_renameLocalConfig",
-      "line": 9250,
+      "line": 9422,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_persistLocalConfigsMeta",
-      "line": 9264,
+      "line": 9436,
       "reference_count": 7
     },
     {
       "kind": "callable",
       "name": "_deleteLocalConfig",
-      "line": 9267,
+      "line": 9439,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_deleteLocalRaw",
-      "line": 9268,
+      "line": 9440,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_persistLocalConfigsMeta",
-      "line": 9278,
+      "line": 9450,
       "reference_count": 7
     },
     {
       "kind": "callable",
       "name": "_serverModelsFromShareRaw",
-      "line": 9283,
+      "line": 9455,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_serverModelsFromSubscriptionUrl",
-      "line": 9337,
+      "line": 9509,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "Exception",
-      "line": 9340,
+      "line": 9512,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "Exception",
-      "line": 9344,
+      "line": 9516,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "Exception",
-      "line": 9352,
+      "line": 9524,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "Exception",
-      "line": 9362,
+      "line": 9534,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "Exception",
-      "line": 9366,
+      "line": 9538,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "Exception",
-      "line": 9376,
+      "line": 9548,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "Exception",
-      "line": 9393,
+      "line": 9565,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "_resolveLocalConfigServers",
-      "line": 9401,
+      "line": 9573,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "Exception",
-      "line": 9406,
+      "line": 9578,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "_serverModelsFromSubscriptionUrl",
-      "line": 9410,
+      "line": 9582,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_serverModelsFromShareRaw",
-      "line": 9412,
+      "line": 9584,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_applyLocalConfigProfile",
-      "line": 9416,
+      "line": 9588,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_persistLocalConfigsMeta",
-      "line": 9464,
+      "line": 9636,
       "reference_count": 7
     },
     {
       "kind": "callable",
+      "name": "_extractConfigPayload",
+      "line": 9648,
+      "reference_count": 4
+    },
+    {
+      "kind": "callable",
+      "name": "_scanQrWithCamera",
+      "line": 9663,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_extractConfigPayload",
+      "line": 9671,
+      "reference_count": 4
+    },
+    {
+      "kind": "callable",
+      "name": "_pickQrFromGallery",
+      "line": 9674,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "_pickConfigFromFile",
+      "line": 9703,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
       "name": "_showAddLocalConfigSheet",
-      "line": 9474,
+      "line": 9730,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "Directionality",
-      "line": 9486,
-      "reference_count": 27
+      "line": 9742,
+      "reference_count": 29
     },
     {
       "kind": "callable",
       "name": "_showRenameLocalConfigDialog",
-      "line": 9567,
+      "line": 9879,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_buildMyConfigsTab",
-      "line": 9599,
+      "line": 9911,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "SafeArea",
-      "line": 9604,
+      "line": 9916,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "_buildPhaseABottomBar",
-      "line": 10051,
+      "line": 10376,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "item",
-      "line": 10056,
+      "line": 10381,
       "reference_count": 36
     },
     {
       "kind": "callable",
       "name": "Expanded",
-      "line": 10065,
-      "reference_count": 49
+      "line": 10390,
+      "reference_count": 53
     },
     {
       "kind": "callable",
       "name": "Material",
-      "line": 10126,
+      "line": 10451,
       "reference_count": 19
     },
     {
       "kind": "callable",
       "name": "_buildPhaseAAppBarTitle",
-      "line": 10174,
+      "line": 10499,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "Row",
-      "line": 10177,
-      "reference_count": 55
+      "line": 10502,
+      "reference_count": 57
     },
     {
       "kind": "callable",
       "name": "build",
-      "line": 10293,
-      "reference_count": 2
+      "line": 10618,
+      "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "Directionality",
-      "line": 10296,
-      "reference_count": 27
+      "line": 10621,
+      "reference_count": 29
     },
     {
       "kind": "callable",
       "name": "_updateStorageDir",
-      "line": 10344,
+      "line": 10669,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_loadPendingUpdate",
-      "line": 10354,
+      "line": 10679,
       "reference_count": 6
     },
     {
       "kind": "callable",
       "name": "_clearPendingUpdatePrefs",
-      "line": 10360,
+      "line": 10685,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "_clearPendingUpdatePrefs",
-      "line": 10370,
+      "line": 10695,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "_clearPendingUpdatePrefs",
-      "line": 10379,
+      "line": 10704,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "_clearPendingUpdatePrefs",
-      "line": 10392,
+      "line": 10717,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "_savePendingUpdate",
-      "line": 10402,
+      "line": 10727,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_deletePendingUpdateFile",
-      "line": 10419,
+      "line": 10744,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_clearPendingUpdatePrefs",
-      "line": 10427,
+      "line": 10752,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "_cleanupInstalledUpdateIfNeeded",
-      "line": 10431,
+      "line": 10756,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_loadPendingUpdate",
-      "line": 10433,
+      "line": 10758,
       "reference_count": 6
     },
     {
       "kind": "callable",
       "name": "_showUpToDateDialog",
-      "line": 10438,
+      "line": 10763,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_checkAppUpdate",
-      "line": 10487,
+      "line": 10812,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_showPendingInstallDialog",
-      "line": 10507,
+      "line": 10832,
       "reference_count": 4
     },
     {
       "kind": "callable",
       "name": "_showUpToDateDialog",
-      "line": 10535,
+      "line": 10860,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_showUpToDateDialog",
-      "line": 10545,
+      "line": 10870,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_showUpdateDialog",
-      "line": 10582,
+      "line": 10907,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_showPendingInstallDialog",
-      "line": 10598,
+      "line": 10923,
       "reference_count": 4
     },
     {
       "kind": "callable",
       "name": "_deletePendingUpdateFile",
-      "line": 10648,
+      "line": 10973,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_showUpdateDialog",
-      "line": 10659,
+      "line": 10984,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "AlertDialog",
-      "line": 10673,
+      "line": 10998,
       "reference_count": 17
     },
     {
       "kind": "callable",
       "name": "_startApkDownload",
-      "line": 10743,
+      "line": 11068,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "Directionality",
-      "line": 10759,
-      "reference_count": 27
+      "line": 11084,
+      "reference_count": 29
     },
     {
       "kind": "callable",
       "name": "for",
-      "line": 10834,
-      "reference_count": 60
+      "line": 11159,
+      "reference_count": 62
     },
     {
       "kind": "callable",
       "name": "Exception",
-      "line": 10854,
+      "line": 11179,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "for",
-      "line": 10860,
-      "reference_count": 60
+      "line": 11185,
+      "reference_count": 62
     },
     {
       "kind": "callable",
       "name": "Exception",
-      "line": 10886,
+      "line": 11211,
       "reference_count": 12
     },
     {
       "kind": "callable",
       "name": "_savePendingUpdate",
-      "line": 10889,
+      "line": 11214,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_changeAppPassword",
-      "line": 10981,
+      "line": 11306,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "AlertDialog",
-      "line": 10992,
+      "line": 11317,
       "reference_count": 17
     },
     {
       "kind": "callable",
       "name": "_upsertProfile",
-      "line": 11060,
+      "line": 11385,
       "reference_count": 8
     },
     {
       "kind": "callable",
       "name": "_saveConnectionMode",
-      "line": 11076,
+      "line": 11401,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "_ensureConnectionModePicker",
-      "line": 11091,
+      "line": 11416,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "_showConnectionModePicker",
-      "line": 11098,
+      "line": 11423,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "_showConnectionModePicker",
-      "line": 11104,
+      "line": 11429,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "Directionality",
-      "line": 11117,
-      "reference_count": 27
+      "line": 11442,
+      "reference_count": 29
     },
     {
       "kind": "callable",
       "name": "_settingsModeChip",
-      "line": 11170,
+      "line": 11495,
       "reference_count": 1
     },
     {
       "kind": "callable",
       "name": "Material",
-      "line": 11176,
+      "line": 11501,
       "reference_count": 19
     },
     {
       "kind": "callable",
       "name": "_modeChoiceCard",
-      "line": 11202,
+      "line": 11527,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "Material",
-      "line": 11210,
+      "line": 11535,
       "reference_count": 19
     },
     {
       "kind": "callable",
       "name": "_themeChoiceChip",
-      "line": 11257,
+      "line": 11582,
       "reference_count": 3
     },
     {
       "kind": "callable",
       "name": "Material",
-      "line": 11265,
+      "line": 11590,
       "reference_count": 19
     },
     {
       "kind": "callable",
       "name": "_openConnLog",
-      "line": 11303,
+      "line": 11628,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "Directionality",
-      "line": 11312,
-      "reference_count": 27
+      "line": 11637,
+      "reference_count": 29
     },
     {
       "kind": "callable",
       "name": "_openSettings",
-      "line": 11431,
+      "line": 11756,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "StatefulBuilder",
-      "line": 11441,
-      "reference_count": 7
+      "line": 11766,
+      "reference_count": 8
     },
     {
       "kind": "callable",
       "name": "switchTile",
-      "line": 11449,
+      "line": 11774,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "Directionality",
-      "line": 11468,
-      "reference_count": 27
+      "line": 11793,
+      "reference_count": 29
     },
     {
       "kind": "callable",
       "name": "_buildLoginView",
-      "line": 11764,
+      "line": 12123,
       "reference_count": 2
     },
     {
       "kind": "callable",
       "name": "SingleChildScrollView",
-      "line": 11767,
+      "line": 12126,
       "reference_count": 7
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11792,
-      "reference_count": 234
+      "line": 12151,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11794,
-      "reference_count": 234
+      "line": 12153,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11796,
-      "reference_count": 234
+      "line": 12155,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11807,
-      "reference_count": 234
+      "line": 12166,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11818,
-      "reference_count": 234
+      "line": 12177,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11830,
-      "reference_count": 234
+      "line": 12189,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11836,
-      "reference_count": 234
+      "line": 12195,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SingleChildScrollView",
-      "line": 11884,
+      "line": 12243,
       "reference_count": 7
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11900,
-      "reference_count": 234
+      "line": 12259,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 11905,
-      "reference_count": 234
-    },
-    {
-      "kind": "callable",
-      "name": "SizedBox",
-      "line": 11922,
-      "reference_count": 234
-    },
-    {
-      "kind": "callable",
-      "name": "SizedBox",
-      "line": 11949,
-      "reference_count": 234
-    },
-    {
-      "kind": "callable",
-      "name": "SizedBox",
-      "line": 11967,
-      "reference_count": 234
-    },
-    {
-      "kind": "callable",
-      "name": "SizedBox",
-      "line": 11974,
-      "reference_count": 234
-    },
-    {
-      "kind": "callable",
-      "name": "SizedBox",
-      "line": 12010,
-      "reference_count": 234
-    },
-    {
-      "kind": "callable",
-      "name": "_buildDashboardView",
-      "line": 12028,
-      "reference_count": 2
-    },
-    {
-      "kind": "callable",
-      "name": "LayoutBuilder",
-      "line": 12042,
-      "reference_count": 1
-    },
-    {
-      "kind": "callable",
-      "name": "SingleChildScrollView",
-      "line": 12045,
-      "reference_count": 7
-    },
-    {
-      "kind": "callable",
-      "name": "SizedBox",
-      "line": 12108,
-      "reference_count": 234
-    },
-    {
-      "kind": "callable",
-      "name": "SizedBox",
-      "line": 12252,
-      "reference_count": 234
-    },
-    {
-      "kind": "callable",
-      "name": "SizedBox",
-      "line": 12270,
-      "reference_count": 234
+      "line": 12264,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
       "line": 12281,
-      "reference_count": 234
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 12350,
-      "reference_count": 234
+      "line": 12308,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 12447,
-      "reference_count": 234
+      "line": 12326,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 12452,
-      "reference_count": 234
+      "line": 12333,
+      "reference_count": 244
+    },
+    {
+      "kind": "callable",
+      "name": "SizedBox",
+      "line": 12369,
+      "reference_count": 244
+    },
+    {
+      "kind": "callable",
+      "name": "_buildDashboardView",
+      "line": 12387,
+      "reference_count": 2
+    },
+    {
+      "kind": "callable",
+      "name": "LayoutBuilder",
+      "line": 12401,
+      "reference_count": 1
+    },
+    {
+      "kind": "callable",
+      "name": "SingleChildScrollView",
+      "line": 12404,
+      "reference_count": 7
+    },
+    {
+      "kind": "callable",
+      "name": "SizedBox",
+      "line": 12467,
+      "reference_count": 244
+    },
+    {
+      "kind": "callable",
+      "name": "SizedBox",
+      "line": 12611,
+      "reference_count": 244
+    },
+    {
+      "kind": "callable",
+      "name": "SizedBox",
+      "line": 12629,
+      "reference_count": 244
+    },
+    {
+      "kind": "callable",
+      "name": "SizedBox",
+      "line": 12640,
+      "reference_count": 244
+    },
+    {
+      "kind": "callable",
+      "name": "SizedBox",
+      "line": 12709,
+      "reference_count": 244
+    },
+    {
+      "kind": "callable",
+      "name": "SizedBox",
+      "line": 12806,
+      "reference_count": 244
+    },
+    {
+      "kind": "callable",
+      "name": "SizedBox",
+      "line": 12811,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "_dashCardDeco",
-      "line": 12462,
+      "line": 12821,
       "reference_count": 5
     },
     {
       "kind": "callable",
       "name": "BoxDecoration",
-      "line": 12465,
-      "reference_count": 84
+      "line": 12824,
+      "reference_count": 85
     },
     {
       "kind": "callable",
       "name": "BoxDecoration",
-      "line": 12473,
-      "reference_count": 84
+      "line": 12832,
+      "reference_count": 85
     },
     {
       "kind": "callable",
       "name": "Color",
-      "line": 12480,
-      "reference_count": 223
+      "line": 12839,
+      "reference_count": 225
     },
     {
       "kind": "callable",
       "name": "Color",
-      "line": 12481,
-      "reference_count": 223
+      "line": 12840,
+      "reference_count": 225
     },
     {
       "kind": "callable",
       "name": "_buildCompactBadge",
-      "line": 12502,
+      "line": 12861,
       "reference_count": 1
     },
     {
       "kind": "callable",
       "name": "Column",
-      "line": 12504,
-      "reference_count": 59
+      "line": 12863,
+      "reference_count": 61
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 12516,
-      "reference_count": 234
+      "line": 12875,
+      "reference_count": 244
     },
     {
       "kind": "callable",
       "name": "SizedBox",
-      "line": 12518,
-      "reference_count": 234
+      "line": 12877,
+      "reference_count": 244
     }
   ],
   "limitations": [

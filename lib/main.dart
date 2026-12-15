@@ -28,8 +28,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.17';
-const int appVersionCode = 317;
+const String appVersion = 'v2.6.20';
+const int appVersionCode = 320;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -780,6 +780,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       if (!mounted) return;
       await _cleanupInstalledUpdateIfNeeded();
       if (mounted) _checkAppUpdate(silent: true);
+      // حضور کلاینت — fire-and-forget
+      if (mounted) unawaited(_reportClientPresence());
     });
   }
 
@@ -3646,6 +3648,48 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     return id;
   }
 
+  /// گزارش حضور اپ برای مانیتورینگ نسخه (غیرمسدود؛ بدون اثر روی VPN)
+  /// حداکثر هر ۱۲ ساعت؛ با تغییر version_code فوری.
+  /// گزارش حضور/نسخه — بدون رمز عبور. لینک حساب فقط از مسیر ورود (status) سمت سرور.
+  Future<void> _reportClientPresence({bool force = false}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lastMs = prefs.getInt('client_ping_last_ms') ?? 0;
+      final lastCode = prefs.getInt('client_ping_last_code') ?? 0;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      const twelveH = 12 * 60 * 60 * 1000;
+      final versionChanged = lastCode != appVersionCode;
+      // force فقط وقتی نسخه عوض شده معنا دارد؛ در غیر این صورت سقف ۱۲ ساعت
+      if (!versionChanged && lastMs > 0 && (nowMs - lastMs) < twelveH) {
+        return;
+      }
+      final installId = await _getOrCreateDeviceId();
+      final body = <String, String>{
+        'action': 'client_ping',
+        'install_id': installId,
+        'device_id': installId,
+        'app_version': appVersion,
+        'version_code': '$appVersionCode',
+        'channel': apkChannel,
+        'os_name': Platform.operatingSystem,
+        'os_version': Platform.operatingSystemVersion,
+      };
+      final res = await http
+          .post(
+            Uri.parse('https://majid6064.ir/api.php'),
+            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+            body: body,
+          )
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        await prefs.setInt('client_ping_last_ms', nowMs);
+        await prefs.setInt('client_ping_last_code', appVersionCode);
+      }
+    } catch (_) {
+      // عمداً سکوت — مانیتورینگ نباید تجربه کاربر را خراب کند
+    }
+  }
+
   Future<void> _loadTickets() async {
     if (mounted) setState(() => _ticketsLoading = true);
     try {
@@ -5502,8 +5546,23 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   Future<void> _createInvoiceAndPay(String planKey, {String actionType = 'new'}) async {
-    if (_activeConfigSource == 'local_config') {
-      _showToast('پرداخت در حالت کانفیگ شخصی غیرفعال است', isError: true);
+    // مهمان / بدون حساب / کانفیگ شخصی: ورود یا ثبت‌نام (یک شرط واحد)
+    if (savedUser == null ||
+        savedPass == null ||
+        _guestLocalSession ||
+        _activeConfigSource == 'local_config') {
+      if (_activeConfigSource == 'local_config' &&
+          savedUser != null &&
+          savedPass != null &&
+          !_guestLocalSession) {
+        _showToast('برای خرید، اول به سرورهای حساب jetvpn برگردید', isError: true);
+        return;
+      }
+      await _promptAccountGate(
+        message: actionType == 'renew'
+            ? 'برای تمدید وارد حساب jetvpn شوید یا ثبت‌نام کنید.'
+            : 'برای خرید این پلن وارد حساب jetvpn شوید یا ثبت‌نام کنید.',
+      );
       return;
     }
     final u = savedUser;
@@ -5625,9 +5684,23 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       });
     }
     try {
-      final uri = Uri.parse(
-        'https://majid6064.ir/api.php?username=${Uri.encodeComponent(username)}&password=${Uri.encodeComponent(password)}',
-      );
+      String installId = '';
+      try {
+        installId = await _getOrCreateDeviceId();
+      } catch (_) {}
+      final qp = <String, String>{
+        'username': username,
+        'password': password,
+        'app_version': appVersion,
+        'version_code': '$appVersionCode',
+        'channel': apkChannel,
+        'os_name': Platform.operatingSystem,
+        'os_version': Platform.operatingSystemVersion,
+      };
+      if (installId.length >= 8) {
+        qp['install_id'] = installId;
+      }
+      final uri = Uri.parse('https://majid6064.ir/api.php').replace(queryParameters: qp);
       final res = await http.get(uri).timeout(const Duration(seconds: 12));
       if (res.statusCode == 200) {
         final data = json.decode(res.body);
@@ -5712,6 +5785,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
           // مرکز اعلان‌ها (بدون اثر روی VPN)
           unawaited(_fetchAppNotifications(silent: true));
+          unawaited(_reportClientPresence());
 
           if (parsed.isNotEmpty) {
             // پینگ: دستی، یا اگر کاربر در تنظیمات روشن کرده باشد
@@ -8926,12 +9000,17 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       ('خرید کردم ولی در اپ نیست', 'چند ثانیه صبر کنید یا بروزرسانی اشتراک بزنید. اگر نیامد تیکت بگذارید و رسید را ضمیمه کنید.'),
       ('تفاوت مود هوشمند و دستی؟', 'هوشمند: انتخاب خودکار سرور. دستی: خودتان سرور و پینگ را می‌بینید و انتخاب می‌کنید.'),
       ('تونل هوشمند چیست؟', 'در تونل «هوشمند»، ترافیک برنامه‌های فیلترشده از VPN می‌رود و سرویس‌های داخلی/بانکی معمولاً مستقیم می‌مانند تا قطع نشوند. «کل گوشی» همه‌چیز را از تونل می‌فرستد و «انتخاب من» فقط برنامه‌هایی است که خودتان تیک زده‌اید.'),
+      ('کانفیگ شخصی چیست؟', 'اگر لینک یا متن کانفیگ از جای دیگری دارید، بدون ساخت حساب jetvpn می‌توانید از صفحه ورود گزینه «ورود با کانفیگ شخصی» را بزنید و در تب «کانفیگ من» آن را ذخیره کنید.'),
+      ('چطور کانفیگ شخصی اضافه کنم؟', 'تب کانفیگ من ← افزودن کانفیگ شخصی. می‌توانید متن/لینک را بچسبانید، QR اسکن کنید، از گالری بخوانید یا فایل txt انتخاب کنید. بعد «بررسی و ذخیره» و سپس «اعمال».'),
+      ('تفاوت حساب jetvpn و کانفیگ شخصی؟', 'حساب jetvpn: خرید و تمدید از فروشگاه، سرورهای اشتراک شما. کانفیگ شخصی: فقط روی همین گوشی، برای لینک‌هایی که خودتان دارید. حذف کانفیگ شخصی اشتراک خریداری‌شده را پاک نمی‌کند.'),
+      ('فروشگاه با کانفیگ شخصی', 'فروشگاه را می‌بینید؛ برای خرید یا تمدید باید وارد حساب jetvpn شوید یا ثبت‌نام کنید. اتصال با کانفیگ شخصی بدون حساب ممکن است.'),
     ];
     final guides = const [
       ('ورود و چند اشتراک', 'از بالا روی نام کاربری بزنید تا بین اشتراک‌ها جابه‌جا شوید یا اشتراک جدید اضافه کنید.'),
       ('خرید و تمدید', 'تب فروشگاه: تمدید سرویس فعلی یا خرید پلن جدید. پرداخت کارت‌به‌کارت با تأیید خودکار پیامک.'),
       ('تونل و برنامه‌ها', 'سه حالت: کل گوشی، هوشمند، انتخاب من. برای بانک و اپ‌های ایرانی معمولاً «هوشمند» مناسب‌تر است.'),
       ('بروزرسانی سرورها', 'آیکون چرخش در نوار بالا، لیست سرور را از پنل تازه می‌کند.'),
+      ('کانفیگ من', 'اینجا اشتراک‌های حساب jetvpn و پروفایل‌های شخصی جدا نمایش داده می‌شوند. اعمال، کپی و بازگشت بین آن‌ها از همین تب است.'),
     ];
 
     Widget expandCard(String title, String body, {Color? color}) {

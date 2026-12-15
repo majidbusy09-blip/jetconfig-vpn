@@ -28,8 +28,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.17';
-const int appVersionCode = 317;
+const String appVersion = 'v2.6.18';
+const int appVersionCode = 318;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -780,6 +780,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       if (!mounted) return;
       await _cleanupInstalledUpdateIfNeeded();
       if (mounted) _checkAppUpdate(silent: true);
+      // حضور کلاینت — fire-and-forget
+      if (mounted) unawaited(_reportClientPresence());
     });
   }
 
@@ -3646,6 +3648,48 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     return id;
   }
 
+  /// گزارش حضور اپ برای مانیتورینگ نسخه (غیرمسدود؛ بدون اثر روی VPN)
+  /// حداکثر هر ۱۲ ساعت؛ با تغییر version_code فوری.
+  Future<void> _reportClientPresence({bool force = false}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lastMs = prefs.getInt('client_ping_last_ms') ?? 0;
+      final lastCode = prefs.getInt('client_ping_last_code') ?? 0;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      const twelveH = 12 * 60 * 60 * 1000;
+      final versionChanged = lastCode != appVersionCode;
+      if (!force && !versionChanged && lastMs > 0 && (nowMs - lastMs) < twelveH) {
+        return;
+      }
+      final installId = await _getOrCreateDeviceId();
+      final body = <String, String>{
+        'action': 'client_ping',
+        'install_id': installId,
+        'device_id': installId,
+        'app_version': appVersion,
+        'version_code': '$appVersionCode',
+        'channel': apkChannel,
+        'os_name': Platform.operatingSystem,
+        'os_version': Platform.operatingSystemVersion,
+      };
+      // گزارش حضور عمداً بدون نام کاربری، رمز عبور یا اطلاعات ورود ارسال می‌شود.
+      // اتصال نصب به حساب باید بعداً با توکن نشست امن و تأیید سمت سرور انجام شود.
+      final res = await http
+          .post(
+            Uri.parse('https://majid6064.ir/api.php'),
+            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+            body: body,
+          )
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        await prefs.setInt('client_ping_last_ms', nowMs);
+        await prefs.setInt('client_ping_last_code', appVersionCode);
+      }
+    } catch (_) {
+      // عمداً سکوت — مانیتورینگ نباید تجربه کاربر را خراب کند
+    }
+  }
+
   Future<void> _loadTickets() async {
     if (mounted) setState(() => _ticketsLoading = true);
     try {
@@ -5712,6 +5756,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
           // مرکز اعلان‌ها (بدون اثر روی VPN)
           unawaited(_fetchAppNotifications(silent: true));
+          unawaited(_reportClientPresence());
 
           if (parsed.isNotEmpty) {
             // پینگ: دستی، یا اگر کاربر در تنظیمات روشن کرده باشد

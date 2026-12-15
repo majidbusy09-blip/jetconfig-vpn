@@ -3672,8 +3672,15 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         'os_name': Platform.operatingSystem,
         'os_version': Platform.operatingSystemVersion,
       };
-      // گزارش حضور عمداً بدون نام کاربری، رمز عبور یا اطلاعات ورود ارسال می‌شود.
-      // اتصال نصب به حساب باید بعداً با توکن نشست امن و تأیید سمت سرور انجام شود.
+      // لینک حساب فقط با همان credential ذخیره‌شده؛ سرور صحت را چک می‌کند
+      if (savedUser != null &&
+          savedUser!.isNotEmpty &&
+          savedPass != null &&
+          savedPass!.isNotEmpty &&
+          !_guestLocalSession) {
+        body['username'] = savedUser!;
+        body['password'] = savedPass!;
+      }
       final res = await http
           .post(
             Uri.parse('https://majid6064.ir/api.php'),

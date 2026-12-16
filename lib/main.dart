@@ -28,8 +28,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.17';
-const int appVersionCode = 317;
+const String appVersion = 'v2.6.22';
+const int appVersionCode = 322;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -780,6 +780,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       if (!mounted) return;
       await _cleanupInstalledUpdateIfNeeded();
       if (mounted) _checkAppUpdate(silent: true);
+      // حضور کلاینت — fire-and-forget
+      if (mounted) unawaited(_reportClientPresence());
     });
   }
 
@@ -1862,6 +1864,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       if (mounted) {
         setState(() {
           _connectionVerified = true;
+          unawaited(_aiLogEvent('connect_ok'));
           isConnecting = false;
           _uiForceDisconnected = false;
           activePing = delay;
@@ -3644,6 +3647,48 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       await prefs.setString('app_device_id', id);
     }
     return id;
+  }
+
+  /// گزارش حضور اپ برای مانیتورینگ نسخه (غیرمسدود؛ بدون اثر روی VPN)
+  /// حداکثر هر ۱۲ ساعت؛ با تغییر version_code فوری.
+  /// گزارش حضور/نسخه — بدون رمز عبور. لینک حساب فقط از مسیر ورود (status) سمت سرور.
+  Future<void> _reportClientPresence({bool force = false}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lastMs = prefs.getInt('client_ping_last_ms') ?? 0;
+      final lastCode = prefs.getInt('client_ping_last_code') ?? 0;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      const twelveH = 12 * 60 * 60 * 1000;
+      final versionChanged = lastCode != appVersionCode;
+      // force فقط وقتی نسخه عوض شده معنا دارد؛ در غیر این صورت سقف ۱۲ ساعت
+      if (!versionChanged && lastMs > 0 && (nowMs - lastMs) < twelveH) {
+        return;
+      }
+      final installId = await _getOrCreateDeviceId();
+      final body = <String, String>{
+        'action': 'client_ping',
+        'install_id': installId,
+        'device_id': installId,
+        'app_version': appVersion,
+        'version_code': '$appVersionCode',
+        'channel': apkChannel,
+        'os_name': Platform.operatingSystem,
+        'os_version': Platform.operatingSystemVersion,
+      };
+      final res = await http
+          .post(
+            Uri.parse('https://majid6064.ir/api.php'),
+            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+            body: body,
+          )
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        await prefs.setInt('client_ping_last_ms', nowMs);
+        await prefs.setInt('client_ping_last_code', appVersionCode);
+      }
+    } catch (_) {
+      // عمداً سکوت — مانیتورینگ نباید تجربه کاربر را خراب کند
+    }
   }
 
   Future<void> _loadTickets() async {
@@ -5502,8 +5547,23 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   Future<void> _createInvoiceAndPay(String planKey, {String actionType = 'new'}) async {
-    if (_activeConfigSource == 'local_config') {
-      _showToast('پرداخت در حالت کانفیگ شخصی غیرفعال است', isError: true);
+    // مهمان / بدون حساب / کانفیگ شخصی: ورود یا ثبت‌نام (یک شرط واحد)
+    if (savedUser == null ||
+        savedPass == null ||
+        _guestLocalSession ||
+        _activeConfigSource == 'local_config') {
+      if (_activeConfigSource == 'local_config' &&
+          savedUser != null &&
+          savedPass != null &&
+          !_guestLocalSession) {
+        _showToast('برای خرید، اول به سرورهای حساب jetvpn برگردید', isError: true);
+        return;
+      }
+      await _promptAccountGate(
+        message: actionType == 'renew'
+            ? 'برای تمدید وارد حساب jetvpn شوید یا ثبت‌نام کنید.'
+            : 'برای خرید این پلن وارد حساب jetvpn شوید یا ثبت‌نام کنید.',
+      );
       return;
     }
     final u = savedUser;
@@ -5625,9 +5685,23 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       });
     }
     try {
-      final uri = Uri.parse(
-        'https://majid6064.ir/api.php?username=${Uri.encodeComponent(username)}&password=${Uri.encodeComponent(password)}',
-      );
+      String installId = '';
+      try {
+        installId = await _getOrCreateDeviceId();
+      } catch (_) {}
+      final qp = <String, String>{
+        'username': username,
+        'password': password,
+        'app_version': appVersion,
+        'version_code': '$appVersionCode',
+        'channel': apkChannel,
+        'os_name': Platform.operatingSystem,
+        'os_version': Platform.operatingSystemVersion,
+      };
+      if (installId.length >= 8) {
+        qp['install_id'] = installId;
+      }
+      final uri = Uri.parse('https://majid6064.ir/api.php').replace(queryParameters: qp);
       final res = await http.get(uri).timeout(const Duration(seconds: 12));
       if (res.statusCode == 200) {
         final data = json.decode(res.body);
@@ -5712,6 +5786,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
           // مرکز اعلان‌ها (بدون اثر روی VPN)
           unawaited(_fetchAppNotifications(silent: true));
+          unawaited(_reportClientPresence());
 
           if (parsed.isNotEmpty) {
             // پینگ: دستی، یا اگر کاربر در تنظیمات روشن کرده باشد
@@ -5928,6 +6003,20 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     } finally {
       // حتی در صورت خطا، دکمه تست مجدد دوباره فعال شود.
       if (mounted) setState(() => isPingingAll = false);
+      try {
+        final tops = <Map<String, dynamic>>[];
+        for (var i = 0; i < serverList.length && tops.length < 5; i++) {
+          final s = serverList[i];
+          if (s.ping > 0) {
+            tops.add({'name': s.name, 'ping': s.ping});
+          }
+        }
+        tops.sort((a, b) => (a['ping'] as int).compareTo(b['ping'] as int));
+        unawaited(_aiLogEvent('ping_sample', extra: {
+          'tops': tops.take(3).toList(),
+          'count': serverList.length,
+        }));
+      } catch (_) {}
     }
   }
 
@@ -6636,6 +6725,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             });
             _userWantsConnected = false;
             _showToast('زمان اتصال تمام شد — سرور دیگری را امتحان کن');
+            unawaited(_aiLogEvent('connect_timeout'));
           }
         }
       });
@@ -6643,6 +6733,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       debugPrint('startV2Ray error: $e');
       if (!_userWantsConnected || myConnectGen != _connectGen) return;
       _showToast('خطا در اتصال — هسته یا کانفیگ');
+      unawaited(_aiLogEvent('connect_fail', extra: {'reason': 'core'}));
       try {
         await flutterV2ray.stopV2Ray();
       } catch (_) {}
@@ -8926,12 +9017,17 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       ('خرید کردم ولی در اپ نیست', 'چند ثانیه صبر کنید یا بروزرسانی اشتراک بزنید. اگر نیامد تیکت بگذارید و رسید را ضمیمه کنید.'),
       ('تفاوت مود هوشمند و دستی؟', 'هوشمند: انتخاب خودکار سرور. دستی: خودتان سرور و پینگ را می‌بینید و انتخاب می‌کنید.'),
       ('تونل هوشمند چیست؟', 'در تونل «هوشمند»، ترافیک برنامه‌های فیلترشده از VPN می‌رود و سرویس‌های داخلی/بانکی معمولاً مستقیم می‌مانند تا قطع نشوند. «کل گوشی» همه‌چیز را از تونل می‌فرستد و «انتخاب من» فقط برنامه‌هایی است که خودتان تیک زده‌اید.'),
+      ('کانفیگ شخصی چیست؟', 'اگر لینک یا متن کانفیگ از جای دیگری دارید، بدون ساخت حساب jetvpn می‌توانید از صفحه ورود گزینه «ورود با کانفیگ شخصی» را بزنید و در تب «کانفیگ من» آن را ذخیره کنید.'),
+      ('چطور کانفیگ شخصی اضافه کنم؟', 'تب کانفیگ من ← افزودن کانفیگ شخصی. می‌توانید متن/لینک را بچسبانید، QR اسکن کنید، از گالری بخوانید یا فایل txt انتخاب کنید. بعد «بررسی و ذخیره» و سپس «اعمال».'),
+      ('تفاوت حساب jetvpn و کانفیگ شخصی؟', 'حساب jetvpn: خرید و تمدید از فروشگاه، سرورهای اشتراک شما. کانفیگ شخصی: فقط روی همین گوشی، برای لینک‌هایی که خودتان دارید. حذف کانفیگ شخصی اشتراک خریداری‌شده را پاک نمی‌کند.'),
+      ('فروشگاه با کانفیگ شخصی', 'فروشگاه را می‌بینید؛ برای خرید یا تمدید باید وارد حساب jetvpn شوید یا ثبت‌نام کنید. اتصال با کانفیگ شخصی بدون حساب ممکن است.'),
     ];
     final guides = const [
       ('ورود و چند اشتراک', 'از بالا روی نام کاربری بزنید تا بین اشتراک‌ها جابه‌جا شوید یا اشتراک جدید اضافه کنید.'),
       ('خرید و تمدید', 'تب فروشگاه: تمدید سرویس فعلی یا خرید پلن جدید. پرداخت کارت‌به‌کارت با تأیید خودکار پیامک.'),
       ('تونل و برنامه‌ها', 'سه حالت: کل گوشی، هوشمند، انتخاب من. برای بانک و اپ‌های ایرانی معمولاً «هوشمند» مناسب‌تر است.'),
-      ('بروزرسانی سرورها', 'آیکون چرخش در نوار بالا، لیست سرور را از پنل تازه می‌کند.'),
+      ('بروزرسانی سرورها', 'آیکون چرخش بالا: اگر اشتراک jetvpn فعال باشد از سرور جت، اگر کانفیگ شخصی فعال باشد فقط همان لینک اشتراک شخصی را تازه می‌کند. در تب کانفیگ من هم کنار هر لینک اشتراک دکمه بروزرسانی هست.'),
+      ('کانفیگ من', 'اینجا اشتراک‌های حساب jetvpn و پروفایل‌های شخصی جدا نمایش داده می‌شوند. اعمال، کپی و بازگشت بین آن‌ها از همین تب است.'),
     ];
 
     Widget expandCard(String title, String body, {Color? color}) {
@@ -9582,6 +9678,90 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       return _serverModelsFromSubscriptionUrl(firstLine);
     }
     return _serverModelsFromShareRaw(raw);
+  }
+
+  /// بروزرسانی فقط یک پروفایل شخصی (لینک اشتراک HTTPS) — بدون تماس با API جت
+  Future<void> _refreshLocalConfigProfile(Map<String, dynamic> item, {bool silent = false}) async {
+    final id = '${item['id']}';
+    final name = '${item['name'] ?? 'پروفایل'}';
+    final type = '${item['type'] ?? ''}';
+    final rawProbe = await _readLocalRaw(id);
+    final isSub = type == 'subscription_url' ||
+        rawProbe.trim().toLowerCase().startsWith('https://');
+    if (!isSub) {
+      if (!silent) {
+        _showToast('این پروفایل لینک اشتراک نیست؛ بروزرسانی آنلاین ندارد', isError: false);
+      }
+      return;
+    }
+    if (!silent) {
+      _showToast('بروزرسانی «$name»…', isError: false);
+    }
+    if (mounted) {
+      setState(() {
+        isRefreshingServers = true;
+      });
+    }
+    try {
+      final servers = await _resolveLocalConfigServers(item);
+      if (servers.isEmpty) {
+        _showToast('بعد از بروزرسانی سروری پیدا نشد', isError: true);
+        return;
+      }
+      // اگر همین پروفایل الان فعال است، فقط لیست سرور شخصی را عوض کن — نه اشتراک جت
+      if (_activeConfigSource == 'local_config' && _activeLocalConfigId == id) {
+        if (!mounted) return;
+        setState(() {
+          serverList = servers;
+          if (selectedServerIndex >= servers.length) {
+            selectedServerIndex = 0;
+          }
+          if (userData != null && userData!['is_local_profile'] == true) {
+            userData = Map<String, dynamic>.from(userData!)
+              ..['servers_count'] = servers.length;
+          }
+        });
+        _showToast('«$name» بروزرسانی شد · ${servers.length} سرور');
+      } else {
+        _showToast('«$name» آماده است · ${servers.length} سرور — برای استفاده «اعمال» را بزنید');
+      }
+    } catch (e) {
+      debugPrint('refreshLocalConfig: $e');
+      _showToast('بروزرسانی کانفیگ شخصی ناموفق بود', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          isRefreshingServers = false;
+        });
+      }
+    }
+  }
+
+  /// دکمه خانه: جت → API جت؛ کانفیگ شخصی فعال → فقط همان پروفایل محلی
+  Future<void> _onHomeRefreshTap() async {
+    if (isLoading || isRefreshingServers) return;
+    if (_activeConfigSource == 'local_config' &&
+        _activeLocalConfigId != null &&
+        _activeLocalConfigId!.isNotEmpty) {
+      Map<String, dynamic>? item;
+      for (final e in _localConfigs) {
+        if ('${e['id']}' == _activeLocalConfigId) {
+          item = e;
+          break;
+        }
+      }
+      if (item == null) {
+        _showToast('پروفایل شخصی فعال پیدا نشد', isError: true);
+        return;
+      }
+      await _refreshLocalConfigProfile(item);
+      return;
+    }
+    if (savedUser != null && savedPass != null && !_guestLocalSession) {
+      await _fetchUserData(savedUser!, savedPass!, isManualRefresh: true);
+      return;
+    }
+    _showToast('اشتراک فعالی برای بروزرسانی نیست', isError: false);
   }
 
   /// اعمال پروفایل شخصی روی serverList — بدون تغییر منطق startV2Ray
@@ -10307,6 +10487,14 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                               ),
                             ),
                           ),
+                          if (type == 'subscription_url')
+                            IconButton(
+                              tooltip: 'بروزرسانی این اشتراک شخصی',
+                              onPressed: (isLoading || isRefreshingServers)
+                                  ? null
+                                  : () => _refreshLocalConfigProfile(item),
+                              icon: Icon(Icons.sync_rounded, color: t.success, size: 20),
+                            ),
                           IconButton(
                             tooltip: 'کپی / اشتراک کانفیگ',
                             onPressed: () async {
@@ -10501,16 +10689,15 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     // Row در RTL: فرزند اول سمت راست صفحه است
     return Row(
       children: [
-        // راست: بروزرسانی اشتراک + اعلان + اشتراک‌ها
-        if (savedUser != null && savedPass != null)
+        // راست: بروزرسانی — جت یا فقط کانفیگ شخصی فعال (قاطی نمی‌شوند)
+        if ((savedUser != null && savedPass != null && !_guestLocalSession) ||
+            (_activeConfigSource == 'local_config' && _activeLocalConfigId != null))
           IconButton(
-            tooltip: 'بروزرسانی اشتراک',
+            tooltip: _activeConfigSource == 'local_config'
+                ? 'بروزرسانی کانفیگ شخصی فعال'
+                : 'بروزرسانی اشتراک jetvpn',
             visualDensity: VisualDensity.compact,
-            onPressed: (isLoading || isRefreshingServers)
-                ? null
-                : () {
-                    _fetchUserData(savedUser!, savedPass!, isManualRefresh: true);
-                  },
+            onPressed: (isLoading || isRefreshingServers) ? null : _onHomeRefreshTap,
             icon: (isLoading || isRefreshingServers)
                 ? SizedBox(
                     width: 18,
@@ -10603,7 +10790,13 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             ],
           ),
         ),
-        // چپ: همبرگری = تنظیمات
+        // چپ: هوش مصنوعی JET + همبرگر تنظیمات
+        IconButton(
+          tooltip: 'هوش مصنوعی JET',
+          visualDensity: VisualDensity.compact,
+          onPressed: _openJetAiSpace,
+          icon: Icon(Icons.auto_awesome_rounded, color: const Color(0xFFC4B5FD), size: 22),
+        ),
         IconButton(
           tooltip: 'منو / تنظیمات',
           visualDensity: VisualDensity.compact,
@@ -11753,7 +11946,515 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     );
   }
 
-  void _openSettings() {
+  // ─── هوش داخلی JET (فاز ۱) — بدون Gemini، بدون تغییر هسته VPN ───
+  static const String _kAiLogKey = 'jet_ai_conn_log_v1';
+  static const int _kAiLogMax = 80;
+
+  Future<void> _aiLogEvent(String type, {Map<String, dynamic>? extra}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kAiLogKey);
+      List list = [];
+      if (raw != null && raw.isNotEmpty) {
+        try {
+          final d = json.decode(raw);
+          if (d is List) list = List.from(d);
+        } catch (_) {}
+      }
+      final entry = <String, dynamic>{
+        't': DateTime.now().toIso8601String(),
+        'type': type,
+        'src': _activeConfigSource,
+        'mode': connectionModeSmart ? 'smart' : 'manual',
+        'idx': selectedServerIndex,
+        if (serverList.isNotEmpty &&
+            selectedServerIndex >= 0 &&
+            selectedServerIndex < serverList.length)
+          'server': serverList[selectedServerIndex].name,
+        if (extra != null) ...extra,
+      };
+      list.add(entry);
+      while (list.length > _kAiLogMax) {
+        list.removeAt(0);
+      }
+      await prefs.setString(_kAiLogKey, json.encode(list));
+    } catch (_) {}
+  }
+
+  Future<List<Map<String, dynamic>>> _aiReadLog() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kAiLogKey);
+      if (raw == null || raw.isEmpty) return [];
+      final d = json.decode(raw);
+      if (d is! List) return [];
+      return d
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// پیشنهاد اتصال فقط از داده‌های روی دستگاه + لیست سرور فعلی
+  Future<Map<String, dynamic>> _computeJetAiSuggestion() async {
+    final log = await _aiReadLog();
+    final now = DateTime.now();
+    final successCounts = <String, int>{};
+    final failCounts = <String, int>{};
+    for (final e in log) {
+      final name = '${e['server'] ?? ''}';
+      if (name.isEmpty) continue;
+      final typ = '${e['type'] ?? ''}';
+      if (typ == 'connect_ok') {
+        successCounts[name] = (successCounts[name] ?? 0) + 1;
+      } else if (typ == 'connect_fail' || typ == 'connect_timeout') {
+        failCounts[name] = (failCounts[name] ?? 0) + 1;
+      }
+    }
+
+    int bestIdx = -1;
+    double bestScore = -1e9;
+    final reasons = <String>[];
+
+    for (var i = 0; i < serverList.length; i++) {
+      final s = serverList[i];
+      double score = 0;
+      final ping = s.ping;
+      if (ping > 0) {
+        // پینگ بهتر → امتیاز بیشتر
+        score += (2000 - ping.clamp(1, 2000)) / 20.0;
+        if (ping <= 120) score += 25;
+        if (ping <= 60) score += 15;
+      } else if (ping == -2) {
+        score -= 200; // ناموجود
+      } else {
+        score -= 30; // هنوز پینگ نشده
+      }
+      final ok = successCounts[s.name] ?? 0;
+      final fail = failCounts[s.name] ?? 0;
+      score += ok * 12.0;
+      score -= fail * 18.0;
+      // ترجیح سرور فعلی اگر نزدیک بهترین است
+      if (i == selectedServerIndex && ping > 0) score += 8;
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+
+    if (bestIdx < 0 && serverList.isNotEmpty) {
+      bestIdx = selectedServerIndex.clamp(0, serverList.length - 1);
+    }
+
+    String modeSuggest = connectionModeSmart ? 'smart' : 'manual';
+    String modeReason = connectionModeSmart
+        ? 'حالت هوشمند برای جابه‌جایی خودکار هنگام قطع مناسب است.'
+        : 'حالت دستی است؛ اگر قطعی زیاد دارید هوشمند را امتحان کنید.';
+    // اگر شکست‌های اخیر زیاد بود → پیشنهاد هوشمند
+    final recentFails = log.reversed.take(12).where((e) {
+      final typ = '${e['type']}';
+      return typ == 'connect_fail' || typ == 'connect_timeout';
+    }).length;
+    if (recentFails >= 3 && !connectionModeSmart) {
+      modeSuggest = 'smart';
+      modeReason = 'چند تلاش ناموفق اخیر دیده شد؛ حالت هوشمند شانس بازیابی بهتری دارد.';
+    }
+
+    if (bestIdx >= 0 && bestIdx < serverList.length) {
+      final s = serverList[bestIdx];
+      if (s.ping > 0) {
+        reasons.add('پینگ فعلی حدود ${s.ping} ms است.');
+      }
+      final ok = successCounts[s.name] ?? 0;
+      final fail = failCounts[s.name] ?? 0;
+      if (ok > 0) reasons.add('روی این دستگاه $ok بار اتصال موفق ثبت شده.');
+      if (fail > 0) reasons.add('قبلاً $fail بار برای این سرور شکست ثبت شده (در امتیاز کم شده).');
+      if (_activeConfigSource == 'local_config') {
+        reasons.add('پیشنهاد فقط میان سرورهای کانفیگ شخصی فعال است.');
+      } else {
+        reasons.add('پیشنهاد فقط میان سرورهای اشتراک فعال jetvpn است.');
+      }
+    } else {
+      reasons.add('لیست سرور خالی است؛ اول اشتراک یا کانفیگ شخصی را اعمال/بروزرسانی کنید.');
+    }
+    reasons.add(modeReason);
+
+    final hour = now.hour;
+    if (hour >= 22 || hour < 7) {
+      reasons.add('ساعت کم‌ترافیک‌تر شب/صبح است؛ معمولاً پینگ پایدارتر می‌ماند.');
+    }
+
+    return {
+      'serverIndex': bestIdx,
+      'serverName': (bestIdx >= 0 && bestIdx < serverList.length)
+          ? serverList[bestIdx].name
+          : '',
+      'ping': (bestIdx >= 0 && bestIdx < serverList.length) ? serverList[bestIdx].ping : -1,
+      'mode': modeSuggest,
+      'reasons': reasons,
+      'logCount': log.length,
+      'source': _activeConfigSource,
+    };
+  }
+
+  Future<void> _aiApplySuggestion(Map<String, dynamic> suggestion) async {
+    final idx = suggestion['serverIndex'];
+    if (idx is! int || idx < 0 || idx >= serverList.length) {
+      _showToast('سرور معتبری برای اعمال نیست', isError: true);
+      return;
+    }
+    final wantSmart = suggestion['mode'] == 'smart';
+    if (wantSmart != connectionModeSmart) {
+      setState(() => connectionModeSmart = wantSmart);
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('pref_connection_mode_smart', wantSmart);
+      } catch (_) {}
+    }
+    setState(() => selectedServerIndex = idx);
+    await _saveSelectedServer(serverList[idx], index: idx);
+    await _aiLogEvent('ai_apply', extra: {
+      'server': serverList[idx].name,
+      'mode': wantSmart ? 'smart' : 'manual',
+    });
+    if (_isVpnConnected) {
+      // همان الگوی انتخاب دستی سرور: قطع و وصل مجدد
+      await _toggleConnect();
+      await Future.delayed(const Duration(milliseconds: 400));
+      if (mounted) await _toggleConnect();
+    } else {
+      _showToast('پیشنهاد اعمال شد — از خانه وصل شوید');
+    }
+  }
+
+  Future<void> _openJetAiSpace() async {
+    final t = ui;
+    if (!mounted) return;
+    // ثبت بازدید فضا برای لاگ
+    unawaited(_aiLogEvent('ai_open'));
+    Map<String, dynamic> suggestion = {
+      'serverIndex': -1,
+      'serverName': '',
+      'ping': -1,
+      'mode': connectionModeSmart ? 'smart' : 'manual',
+      'reasons': <String>['در حال تحلیل…'],
+      'logCount': 0,
+      'source': _activeConfigSource,
+    };
+    var loading = true;
+    final logPreview = await _aiReadLog();
+    if (serverList.isNotEmpty) {
+      // پینگ تازه کمک می‌کند؛ مسدودکننده نیست اگر طول بکشد
+      try {
+        await _pingAllServers(allowFallbackSwitch: false)
+            .timeout(const Duration(seconds: 12));
+      } catch (_) {}
+    }
+    suggestion = await _computeJetAiSuggestion();
+    loading = false;
+
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: StatefulBuilder(
+            builder: (ctx, setModal) {
+              final reasons = (suggestion['reasons'] is List)
+                  ? (suggestion['reasons'] as List).map((e) => '$e').toList()
+                  : <String>[];
+              final name = '${suggestion['serverName'] ?? ''}';
+              final ping = suggestion['ping'];
+              final mode = '${suggestion['mode'] ?? ''}';
+              final src = '${suggestion['source'] ?? ''}';
+              return Container(
+                height: MediaQuery.of(ctx).size.height * 0.88,
+                decoration: const BoxDecoration(
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xFF1A1035),
+                      Color(0xFF0B1224),
+                      Color(0xFF070B18),
+                    ],
+                  ),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 10),
+                      Container(
+                        width: 42,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.white24,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 14, 18, 6),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: LinearGradient(
+                                  colors: [
+                                    const Color(0xFFA78BFA).withOpacity(0.9),
+                                    const Color(0xFF22D3EE).withOpacity(0.7),
+                                  ],
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFFA78BFA).withOpacity(0.35),
+                                    blurRadius: 16,
+                                  ),
+                                ],
+                              ),
+                              child: const Icon(Icons.auto_awesome_rounded,
+                                  color: Colors.white, size: 22),
+                            ),
+                            const SizedBox(width: 12),
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'هوش مصنوعی JET',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 17,
+                                    ),
+                                  ),
+                                  SizedBox(height: 2),
+                                  Text(
+                                    'پیشنهاد روی همین دستگاه · بدون ارسال داده به سرور',
+                                    style: TextStyle(color: Colors.white54, fontSize: 11.5),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              icon: const Icon(Icons.close_rounded, color: Colors.white54),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: ListView(
+                          padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: const Color(0xFFA78BFA).withOpacity(0.35)),
+                                gradient: LinearGradient(
+                                  colors: [
+                                    const Color(0xFFA78BFA).withOpacity(0.14),
+                                    const Color(0xFF22D3EE).withOpacity(0.08),
+                                  ],
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Text(
+                                        'پیشنهاد اتصال',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      if (loading)
+                                        const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(strokeWidth: 2),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    name.isEmpty ? 'سروری پیشنهاد نشد' : name,
+                                    style: const TextStyle(
+                                      color: Color(0xFFC4B5FD),
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 18,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    [
+                                      if (ping is int && ping > 0) 'پینگ $ping ms',
+                                      mode == 'smart' ? 'حالت هوشمند' : 'حالت دستی',
+                                      src == 'local_config' ? 'منبع: کانفیگ شخصی' : 'منبع: jetvpn',
+                                    ].join(' · '),
+                                    style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  ...reasons.map(
+                                    (r) => Padding(
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      child: Row(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          const Text('• ', style: TextStyle(color: Color(0xFF22D3EE))),
+                                          Expanded(
+                                            child: Text(r,
+                                                style: const TextStyle(
+                                                    color: Colors.white70, height: 1.35, fontSize: 13)),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(0xFFA78BFA),
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(vertical: 14),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(14),
+                                        ),
+                                      ),
+                                      onPressed: name.isEmpty
+                                          ? null
+                                          : () async {
+                                              Navigator.pop(ctx);
+                                              await _aiApplySuggestion(suggestion);
+                                            },
+                                      icon: const Icon(Icons.bolt_rounded),
+                                      label: const Text(
+                                        'اعمال پیشنهاد',
+                                        style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
+                                      ),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: () async {
+                                      setModal(() => loading = true);
+                                      try {
+                                        if (serverList.isNotEmpty) {
+                                          await _pingAllServers(allowFallbackSwitch: false)
+                                              .timeout(const Duration(seconds: 12));
+                                        }
+                                      } catch (_) {}
+                                      final s2 = await _computeJetAiSuggestion();
+                                      setModal(() {
+                                        suggestion = s2;
+                                        loading = false;
+                                      });
+                                    },
+                                    child: const Text('تحلیل دوباره',
+                                        style: TextStyle(color: Color(0xFF22D3EE))),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            const Text(
+                              'یادگیری روی دستگاه',
+                              style: TextStyle(
+                                  color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'تعداد رویدادهای ذخیره‌شده: ${suggestion['logCount'] ?? logPreview.length}\n'
+                              'این داده‌ها فقط روی گوشی می‌مانند و برای پیشنهاد بهتر استفاده می‌شوند.',
+                              style: const TextStyle(color: Colors.white54, height: 1.4, fontSize: 12.5),
+                            ),
+                            const SizedBox(height: 10),
+                            if (logPreview.isNotEmpty)
+                              ...logPreview.reversed.take(8).map((e) {
+                                final typ = '${e['type'] ?? ''}';
+                                final server = '${e['server'] ?? '—'}';
+                                final ts = '${e['t'] ?? ''}';
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 6),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withOpacity(0.04),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: Colors.white10),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        typ.contains('ok')
+                                            ? Icons.check_circle_outline
+                                            : typ.contains('fail') || typ.contains('timeout')
+                                                ? Icons.error_outline
+                                                : Icons.history,
+                                        size: 16,
+                                        color: typ.contains('ok')
+                                            ? const Color(0xFF34D399)
+                                            : Colors.white38,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          '$typ · $server',
+                                          style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      Text(
+                                        ts.length > 16 ? ts.substring(11, 16) : ts,
+                                        style: const TextStyle(color: Colors.white30, fontSize: 11),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.03),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: Colors.white10),
+                              ),
+                              child: const Text(
+                                'فاز بعد (اختیاری): دستیار Gemini با کلید خودتان برای توضیح و عیب‌یابی متنی. '
+                                'هوش داخلی JET همیشه تصمیم‌گیرندهٔ پیشنهاد اتصال می‌ماند.',
+                                style: TextStyle(color: Colors.white38, height: 1.45, fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+    void _openSettings() {
 
     showModalBottomSheet(
       context: context,

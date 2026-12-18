@@ -12727,7 +12727,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       if (k == null) return null;
       final trimmed = k.trim();
       return trimmed.isEmpty ? null : trimmed;
-    } catch (_) {
+    } catch (e) {
+      _geminiApiLog('secure_storage_read_failed', action: 'key_storage', exceptionType: e.runtimeType.toString());
       return null;
     }
   }
@@ -13409,6 +13410,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                                       final k = geminiCtrl.text.trim();
                                                       _geminiApiLog('test_button_pressed', action: 'wizard_test');
                                                       if (k.isEmpty) {
+                                                        _geminiApiLog('local_validation_failed', action: 'wizard_test', message: 'reason=no_key');
+                                                        await _flushGeminiApiLogs();
                                                         showSheetMsg('کلید را وارد کنید', error: true);
                                                         return;
                                                       }

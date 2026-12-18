@@ -13109,7 +13109,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                           } else if (geminiWizardStep == 1) {
                                             setModal(() => geminiWizardStep = 2);
                                           } else {
-                                            showSheetMsg('کادر واردکردن کلید در بخش «دستیار Gemini» پایین همین صفحه است.');
+                                            setModal(() => geminiKeyFieldVisible = true);
+                                            showSheetMsg('کادر ورود کلید فعال شد؛ کمی پایین‌تر بروید و «ذخیره و تست» را بزنید.');
                                           }
                                         },
                                         icon: Icon(geminiWizardStep == 0 ? Icons.open_in_new : Icons.arrow_forward),
@@ -13374,28 +13375,39 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                                         geminiBusy = true;
                                                         geminiStatus = 'checking';
                                                       });
-                                                      final r = await _geminiValidateKey(k);
-                                                      if (!ctx.mounted) return;
-                                                      if (r['ok'] == true) {
-                                                        await _geminiSaveKey(k);
-                                                        geminiCtrl.clear();
+                                                      _geminiApiLog('test_button_pressed', action: 'wizard_test');
+                                                      try {
+                                                        final r = await _geminiValidateKey(k);
+                                                        if (!ctx.mounted) return;
+                                                        if (r['ok'] == true) {
+                                                          await _geminiSaveKey(k);
+                                                          geminiCtrl.clear();
+                                                          setModal(() {
+                                                            geminiHasKey = true;
+                                                            geminiStatus = 'ready';
+                                                            geminiBusy = false;
+                                                            geminiKeyFieldVisible = false;
+                                                            geminiReply = '${r['text'] ?? 'کلید تأیید شد.'}';
+                                                          });
+                                                          showSheetMsg('کلید ذخیره و تأیید شد.');
+                                                        } else {
+                                                          final code = '${r['code'] ?? ''}';
+                                                          setModal(() {
+                                                            geminiBusy = false;
+                                                            geminiStatus = code == 'quota'
+                                                                ? 'quota'
+                                                                : (code == 'invalid' ? 'invalid' : 'error');
+                                                          });
+                                                          showSheetMsg('${r['msg'] ?? 'تأیید ناموفق'}', error: true);
+                                                        }
+                                                      } catch (e) {
+                                                        _geminiApiLog('ui_test_exception', action: 'wizard_test', exceptionType: e.runtimeType.toString());
+                                                        if (!ctx.mounted) return;
                                                         setModal(() {
-                                                          geminiHasKey = true;
-                                                          geminiStatus = 'ready';
                                                           geminiBusy = false;
-                                                          geminiKeyFieldVisible = false;
-                                                          geminiReply = '${r['text'] ?? 'کلید تأیید شد.'}';
+                                                          geminiStatus = 'error';
                                                         });
-                                                        showSheetMsg('کلید ذخیره و تأیید شد.');
-                                                      } else {
-                                                        final code = '${r['code'] ?? ''}';
-                                                        setModal(() {
-                                                          geminiBusy = false;
-                                                          geminiStatus = code == 'quota'
-                                                              ? 'quota'
-                                                              : (code == 'invalid' ? 'invalid' : 'error');
-                                                        });
-                                                        showSheetMsg('${r['msg'] ?? 'تأیید ناموفق'}', error: true);
+                                                        showSheetMsg('بررسی کلید کامل نشد؛ دوباره تلاش کنید.', error: true);
                                                       }
                                                     },
                                               child: Text(geminiBusy ? '…' : 'ذخیره و تست'),

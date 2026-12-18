@@ -683,6 +683,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   final List<String> _connLogs = <String>[];
   /// رویدادهای تشخیصی Gemini؛ بدون کلید یا متن سؤال
   final List<String> _geminiApiLogs = <String>[];
+  Future<void> _geminiDiagReady = Future<void>.value();
+  Future<void> _geminiDiagWriteQueue = Future<void>.value();
   /// تا این زمان بعد از resume، health با d=-1 بازیابی نکند
   int _resumeGraceUntilMs = 0;
   /// هنگام background/back — dropهای لحظه‌ای status را جدی نگیر
@@ -766,6 +768,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _geminiDiagReady = _restoreGeminiApiLogs();
     _restorePendingPayToken();
 
     _initCore();
@@ -1552,6 +1555,30 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
 
+  static const String _kGeminiDiagPrefsKey = 'jet_gemini_api_diag_v1';
+
+  Future<void> _restoreGeminiApiLogs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kGeminiDiagPrefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = json.decode(raw);
+      if (decoded is! List) return;
+      final saved = decoded.whereType<String>();
+      final merged = <String>{..._geminiApiLogs, ...saved}.take(50).toList();
+      _geminiApiLogs
+        ..clear()
+        ..addAll(merged);
+    } catch (_) {}
+  }
+
+  Future<void> _flushGeminiApiLogs() async {
+    try {
+      await _geminiDiagReady;
+      await _geminiDiagWriteQueue;
+    } catch (_) {}
+  }
+
   void _geminiApiLog(String event, {String action = 'chat', int? httpStatus, String? apiStatus, String? message, String? exceptionType}) {
     final now = DateTime.now();
     var safe = (message ?? '').replaceAll(RegExp(r'[\\r\n]+'), ' ').trim();
@@ -1566,7 +1593,12 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         '${exceptionType == null || exceptionType.isEmpty ? '' : ' | exception=$exceptionType'}'
         '${safe.isEmpty ? '' : ' | message=$safe'}';
     _geminiApiLogs.insert(0, line);
-    if (_geminiApiLogs.length > 30) _geminiApiLogs.removeRange(30, _geminiApiLogs.length);
+    if (_geminiApiLogs.length > 50) _geminiApiLogs.removeRange(50, _geminiApiLogs.length);
+    _geminiDiagWriteQueue = _geminiDiagWriteQueue.then<void>((_) async {
+      await _geminiDiagReady;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kGeminiDiagPrefsKey, json.encode(_geminiApiLogs.take(50).toList()));
+    }).catchError((_) {});
     debugPrint('GEMINI_DIAG $line');
   }
 
@@ -1632,6 +1664,11 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     ];
   }
 
+  Future<String> _buildSupportDiagnosticReportAsync({int maxLogLines = 30}) async {
+    await _flushGeminiApiLogs();
+    return _buildSupportDiagnosticReport(maxLogLines: maxLogLines);
+  }
+
   String _buildSupportDiagnosticReport({int maxLogLines = 30}) {
     final selected = serverList.isNotEmpty
         ? serverList[selectedServerIndex.clamp(0, serverList.length - 1)]
@@ -1668,8 +1705,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       '--- رویدادهای اخیر اتصال ---',
       if (recentLogs.isEmpty) 'در این نشست رویداد اتصالی ثبت نشده است',
       ...recentLogs,
-      '--- گزارش تشخیصی Gemini ---',
-      if (_geminiApiLogs.isEmpty) 'در این نشست درخواست Gemini ثبت نشده است',
+      '--- گزارش تشخیصی Gemini (رویدادهای ذخیره‌شده روی دستگاه) ---',
+      if (_geminiApiLogs.isEmpty) 'هیچ رویداد Gemini در این دستگاه ثبت نشده است',
       ..._geminiApiLogs.reversed,
     ].join('\n');
   }
@@ -4094,6 +4131,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                 statusErr = false;
                               });
                               try {
+                                final diagnostic = includeDiagnostics
+                                    ? await _buildSupportDiagnosticReportAsync(maxLogLines: 25)
+                                    : null;
                                 final deviceId = await _getOrCreateDeviceId();
                                 final uri = Uri.parse('https://majid6064.ir/api.php');
                                 final res = await http
@@ -4105,7 +4145,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                         'device_id': deviceId,
                                         'subject': s,
                                         'body': includeDiagnostics
-                                            ? '$b\n\n${_buildSupportDiagnosticReport(maxLogLines: 25)}'
+                                            ? '$b\n\n$diagnostic'
                                             : b,
                                         if ((_userController.text.trim().isNotEmpty
                                                 ? _userController.text.trim()
@@ -12064,7 +12104,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                       ),
                       TextButton(
                         onPressed: () async {
-                          final text = _buildSupportDiagnosticReport(maxLogLines: 50);
+                          final text = await _buildSupportDiagnosticReportAsync(maxLogLines: 50);
                           // کپی با Clipboard
                           try {
                             await Clipboard.setData(ClipboardData(text: text));
@@ -13367,6 +13407,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                                   ? null
                                                   : () async {
                                                       final k = geminiCtrl.text.trim();
+                                                      _geminiApiLog('test_button_pressed', action: 'wizard_test');
                                                       if (k.isEmpty) {
                                                         showSheetMsg('کلید را وارد کنید', error: true);
                                                         return;
@@ -13375,7 +13416,6 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                                         geminiBusy = true;
                                                         geminiStatus = 'checking';
                                                       });
-                                                      _geminiApiLog('test_button_pressed', action: 'wizard_test');
                                                       try {
                                                         final r = await _geminiValidateKey(k);
                                                         if (!ctx.mounted) return;
@@ -13483,6 +13523,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                               ? null
                                               : () async {
                                                   final q = geminiAskCtrl.text.trim();
+                                                   _geminiApiLog('chat_button_pressed', action: 'chat');
                                                   if (q.isEmpty) {
                                                     showSheetMsg('سؤالتان را بنویسید', error: true);
                                                     return;
@@ -13490,6 +13531,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                                   setModal(() => geminiBusy = true);
                                                   final key = await _geminiLoadKey();
                                                   if (key == null || key.isEmpty) {
+                                                     _geminiApiLog('local_validation_failed', action: 'chat', message: 'reason=no_saved_key');
                                                     setModal(() {
                                                       geminiBusy = false;
                                                       geminiHasKey = false;

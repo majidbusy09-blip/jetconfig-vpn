@@ -1554,7 +1554,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
   void _geminiApiLog(String event, {String action = 'chat', int? httpStatus, String? apiStatus, String? message, String? exceptionType}) {
     final now = DateTime.now();
-    var safe = (message ?? '').replaceAll(RegExp(r'[\\r\\n]+'), ' ').trim();
+    var safe = (message ?? '').replaceAll(RegExp(r'[\\r\n]+'), ' ').trim();
     safe = safe.replaceAll(RegExp(r'AIza[0-9A-Za-z_-]{20,}'), '[REDACTED_KEY]')
         .replaceAll(RegExp(r'(?i)(key\\s*[=:]\\s*)[^&\\s,;]+'), r'$1[REDACTED]')
         .replaceAll(RegExp(r'(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;]+'), r'$1[REDACTED]')
@@ -12756,7 +12756,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$_kGeminiModel:generateContent');
     final systemCtx = _geminiSafeContext(suggestion);
     final body = {
-      'contents': [{'role': 'user', 'parts': [{'text': '$systemCtx\\n\\nسؤال کاربر:\\n${userText.trim()}'}]}],
+      'contents': [{'role': 'user', 'parts': [{'text': '$systemCtx\n\nسؤال کاربر:\n${userText.trim()}'}]}],
       'generationConfig': {'temperature': 0.4, 'maxOutputTokens': 512},
     };
     try {

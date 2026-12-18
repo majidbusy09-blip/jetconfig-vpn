@@ -1552,10 +1552,19 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
 
-  void _geminiApiLog(String event, {int? httpStatus, String? apiStatus, String? message}) {
+  void _geminiApiLog(String event, {String action = 'chat', int? httpStatus, String? apiStatus, String? message, String? exceptionType}) {
     final now = DateTime.now();
-    final safeMessage = (message ?? '').replaceAll(RegExp(r'AIza[0-9A-Za-z_-]{20,}'), '[REDACTED_KEY]').replaceAll(RegExp(r'(?i)(key=)[^&\s]+'), r'$1[REDACTED]');
-    final line = '${now.toIso8601String()} | $event | model=$_kGeminiModel${httpStatus == null ? '' : ' | HTTP=$httpStatus'}${apiStatus == null || apiStatus.isEmpty ? '' : ' | status=$apiStatus'}${safeMessage.isEmpty ? '' : ' | $safeMessage'}';
+    var safe = (message ?? '').replaceAll(RegExp(r'[\\r\\n]+'), ' ').trim();
+    safe = safe.replaceAll(RegExp(r'AIza[0-9A-Za-z_-]{20,}'), '[REDACTED_KEY]')
+        .replaceAll(RegExp(r'(?i)(key\\s*[=:]\\s*)[^&\\s,;]+'), r'$1[REDACTED]')
+        .replaceAll(RegExp(r'(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;]+'), r'$1[REDACTED]')
+        .replaceAll(RegExp(r'https?://[^\\s?]+\\?[^\\s]+'), '[REDACTED_URL]');
+    if (safe.length > 220) safe = '${safe.substring(0, 220)}…';
+    final line = '${now.toIso8601String()} | action=$action | event=$event | model=$_kGeminiModel | endpoint=generativelanguage.googleapis.com/v1beta/models/*:generateContent'
+        '${httpStatus == null ? '' : ' | HTTP=$httpStatus'}'
+        '${apiStatus == null || apiStatus.isEmpty ? '' : ' | status=$apiStatus'}'
+        '${exceptionType == null || exceptionType.isEmpty ? '' : ' | exception=$exceptionType'}'
+        '${safe.isEmpty ? '' : ' | message=$safe'}';
     _geminiApiLogs.insert(0, line);
     if (_geminiApiLogs.length > 30) _geminiApiLogs.removeRange(30, _geminiApiLogs.length);
     debugPrint('GEMINI_DIAG $line');
@@ -12732,119 +12741,79 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     required String apiKey,
     required String userText,
     Map<String, dynamic>? suggestion,
+    String diagnosticAction = 'chat',
   }) async {
+    _geminiApiLog('request_started', action: diagnosticAction);
     final key = apiKey.trim();
     if (key.isEmpty) {
+      _geminiApiLog('local_validation_failed', action: diagnosticAction, message: 'reason=no_key');
       return {'ok': false, 'code': 'no_key', 'msg': 'کلید Gemini وارد نشده است.'};
     }
     if (key.length < 20) {
+      _geminiApiLog('local_validation_failed', action: diagnosticAction, message: 'reason=key_format');
       return {'ok': false, 'code': 'invalid', 'msg': 'فرمت کلید نامعتبر به نظر می‌رسد.'};
     }
-    final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/$_kGeminiModel:generateContent',
-    );
-
+    final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$_kGeminiModel:generateContent');
     final systemCtx = _geminiSafeContext(suggestion);
     final body = {
-      'contents': [
-        {
-          'role': 'user',
-          'parts': [
-            {
-              'text': '$systemCtx\n\nسؤال کاربر:\n${userText.trim()}',
-            }
-          ],
-        }
-      ],
-      'generationConfig': {
-        'temperature': 0.4,
-        'maxOutputTokens': 512,
-      },
+      'contents': [{'role': 'user', 'parts': [{'text': '$systemCtx\\n\\nسؤال کاربر:\\n${userText.trim()}'}]}],
+      'generationConfig': {'temperature': 0.4, 'maxOutputTokens': 512},
     };
-
     try {
-      final res = await http
-          .post(
-            uri,
-            headers: {
-              'Content-Type': 'application/json; charset=utf-8',
-              'Accept': 'application/json',
-              'x-goog-api-key': key,
-            },
-            body: json.encode(body),
-          )
-          .timeout(const Duration(seconds: 25));
-
-      final raw = res.body;
+      final res = await http.post(uri, headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Accept': 'application/json',
+        'x-goog-api-key': key,
+      }, body: json.encode(body)).timeout(const Duration(seconds: 25));
       Map<String, dynamic>? decoded;
       try {
-        final d = json.decode(raw);
+        final d = json.decode(res.body);
         if (d is Map) decoded = Map<String, dynamic>.from(d);
       } catch (_) {}
-
       if (res.statusCode == 200 && decoded != null) {
-        _geminiApiLog('request_success', httpStatus: res.statusCode);
         final candidates = decoded['candidates'];
-        String text = '';
+        String responseText = '';
         if (candidates is List && candidates.isNotEmpty) {
-          final c0 = candidates.first;
-          if (c0 is Map) {
-            final content = c0['content'];
-            if (content is Map) {
-              final parts = content['parts'];
-              if (parts is List) {
-                final buf = StringBuffer();
-                for (final p in parts) {
-                  if (p is Map && p['text'] != null) {
-                    buf.write(p['text']);
-                  }
-                }
-                text = buf.toString().trim();
-              }
+          final c = candidates.first;
+          if (c is Map && c['content'] is Map && c['content']['parts'] is List) {
+            final buf = StringBuffer();
+            for (final part in c['content']['parts']) {
+              if (part is Map && part['text'] != null) buf.write(part['text']);
             }
+            responseText = buf.toString().trim();
           }
         }
-        if (text.isEmpty) {
-          return {
-            'ok': false,
-            'code': 'empty',
-            'msg': 'پاسخ خالی از Gemini دریافت شد.',
-          };
+        if (responseText.isEmpty) {
+          _geminiApiLog('response_empty', action: diagnosticAction, httpStatus: res.statusCode);
+          return {'ok': false, 'code': 'empty', 'msg': 'پاسخ خالی از Gemini دریافت شد.'};
         }
-        return {'ok': true, 'text': text};
+        _geminiApiLog('request_success', action: diagnosticAction, httpStatus: res.statusCode);
+        return {'ok': true, 'text': responseText};
       }
-
-      // خطاهای رایج API
-      String msg = 'خطای Gemini (کد ${res.statusCode})';
       String code = 'http_${res.statusCode}';
+      String msg = 'خطای Gemini (کد ${res.statusCode})';
+      String status = '', apiMessage = '';
       if (decoded != null && decoded['error'] is Map) {
         final err = Map<String, dynamic>.from(decoded['error'] as Map);
-        final status = '${err['status'] ?? ''}';
-        final message = '${err['message'] ?? ''}';
-        _geminiApiLog('request_failed', httpStatus: res.statusCode, apiStatus: status, message: message);
-        if (status.contains('INVALID') || res.statusCode == 400) {
-          code = 'invalid';
-          msg = 'کلید نامعتبر است یا درخواست پذیرفته نشد.';
-        } else if (status.contains('PERMISSION') || res.statusCode == 403) {
-          code = 'forbidden';
-          msg = 'دسترسی کلید محدود است یا API فعال نیست.';
-        } else if (res.statusCode == 429 || status.contains('RESOURCE_EXHAUSTED')) {
-          code = 'quota';
-          msg = 'سهمیه یا محدودیت نرخ Gemini پر شده است. کمی بعد دوباره تلاش کنید.';
-        } else if (message.isNotEmpty) {
-          // پیام سرور را خلاصه نگه دار — کلید را لو نده
-          final safe = message.length > 160 ? '${message.substring(0, 160)}…' : message;
-          msg = safe;
-        }
+        status = '${err['status'] ?? ''}';
+        apiMessage = '${err['message'] ?? ''}';
+      }
+      _geminiApiLog('request_failed', action: diagnosticAction, httpStatus: res.statusCode,
+          apiStatus: status.isEmpty ? null : status,
+          message: apiMessage.isNotEmpty ? apiMessage : (decoded == null ? 'non_json_error_response' : 'error_object_missing'));
+      if (status.contains('INVALID') || res.statusCode == 400) {
+        code = 'invalid'; msg = 'کلید نامعتبر است یا درخواست پذیرفته نشد.';
+      } else if (status.contains('PERMISSION') || res.statusCode == 403) {
+        code = 'forbidden'; msg = 'دسترسی کلید محدود است یا API فعال نیست.';
+      } else if (res.statusCode == 429 || status.contains('RESOURCE_EXHAUSTED')) {
+        code = 'quota'; msg = 'سهمیه یا محدودیت نرخ Gemini پر شده است. کمی بعد دوباره تلاش کنید.';
+      } else if (apiMessage.isNotEmpty) {
+        msg = apiMessage.length > 160 ? '${apiMessage.substring(0, 160)}…' : apiMessage;
       }
       return {'ok': false, 'code': code, 'msg': msg};
     } catch (e) {
-      _geminiApiLog('network_error', message: e.runtimeType.toString());
-      return {
-        'ok': false,
-        'code': 'network',
-        'msg': 'ارتباط با سرور Gemini برقرار نشد. اینترنت را بررسی کنید.',
-      };
+      _geminiApiLog('transport_exception', action: diagnosticAction, exceptionType: e.runtimeType.toString());
+      return {'ok': false, 'code': 'network', 'msg': 'ارتباط با سرور Gemini برقرار نشد. اینترنت را بررسی کنید.'};
     }
   }
 
@@ -12853,6 +12822,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       apiKey: apiKey,
       userText: 'فقط با یک جمله کوتاه فارسی بگو آماده‌ای.',
       suggestion: null,
+      diagnosticAction: 'wizard_test',
     );
   }
 

@@ -1581,11 +1581,11 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
   void _geminiApiLog(String event, {String action = 'chat', int? httpStatus, String? apiStatus, String? message, String? exceptionType}) {
     final now = DateTime.now();
-    var safe = (message ?? '').replaceAll(RegExp(r'[\\r\n]+'), ' ').trim();
+    var safe = (message ?? '').replaceAll(RegExp(r'[\r\n]+'), ' ').trim();
     safe = safe.replaceAll(RegExp(r'AIza[0-9A-Za-z_-]{20,}'), '[REDACTED_KEY]')
-        .replaceAll(RegExp(r'(?i)(key\\s*[=:]\\s*)[^&\\s,;]+'), r'$1[REDACTED]')
-        .replaceAll(RegExp(r'(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;]+'), r'$1[REDACTED]')
-        .replaceAll(RegExp(r'https?://[^\\s?]+\\?[^\\s]+'), '[REDACTED_URL]');
+        .replaceAll(RegExp(r'(key\s*[=:]\s*)[^&\s,;]+', caseSensitive: false), r'$1[REDACTED]')
+        .replaceAll(RegExp(r'(authorization\s*[:=]\s*bearer\s+)[^\s,;]+', caseSensitive: false), r'$1[REDACTED]')
+        .replaceAll(RegExp(r'https?://[^\s?]+\?[^\s]+'), '[REDACTED_URL]');
     if (safe.length > 220) safe = '${safe.substring(0, 220)}…';
     final line = '${now.toIso8601String()} | action=$action | event=$event | model=$_kGeminiModel | endpoint=generativelanguage.googleapis.com/v1beta/models/*:generateContent'
         '${httpStatus == null ? '' : ' | HTTP=$httpStatus'}'

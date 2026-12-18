@@ -28,8 +28,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.31';
-const int appVersionCode = 331;
+const String appVersion = 'v2.6.32';
+const int appVersionCode = 332;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -12203,7 +12203,13 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   // ─── هوش داخلی JET + Gemini اختیاری (BYOK) — بدون تغییر هسته VPN ───
   static const String _kGeminiSecureKey = 'jet_gemini_api_key';
   /// مدل رسمی Google AI (Generative Language API)
-  static const String _kGeminiModel = 'gemini-3.8-flash';
+  /// مدل پیش‌فرض معتبر API رسمی (gemini-3.8-flash وجود ندارد و باعث 403/خطا می‌شد)
+  static const String _kGeminiModel = 'gemini-2.0-flash';
+  static const List<String> _kGeminiModelFallback = [
+    'gemini-2.0-flash',
+    'gemini-2.5-flash',
+    'gemini-1.5-flash',
+  ];
   static const String _kAiLogKey = 'jet_ai_conn_log_v2';
   static const int _kAiLogMax = 200;
   static const String _kAiSpeedDayKey = 'jet_ai_speed_day';
@@ -12784,7 +12790,6 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     Map<String, dynamic>? suggestion,
     String diagnosticAction = 'chat',
   }) async {
-    _geminiApiLog('request_started', action: diagnosticAction);
     final key = apiKey.trim();
     if (key.isEmpty) {
       _geminiApiLog('local_validation_failed', action: diagnosticAction, message: 'reason=no_key');
@@ -12792,25 +12797,172 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     }
     if (key.length < 20) {
       _geminiApiLog('local_validation_failed', action: diagnosticAction, message: 'reason=key_format');
-      return {'ok': false, 'code': 'invalid', 'msg': 'فرمت کلید نامعتبر به نظر می‌رسد.'};
+      return {
+        'ok': false,
+        'code': 'invalid',
+        'msg': 'فرمت کلید نامعتبر به نظر می‌رسد (خیلی کوتاه).',
+      };
     }
-    final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$_kGeminiModel:generateContent');
+    if (!key.startsWith('AIza')) {
+      _geminiApiLog('local_validation_note', action: diagnosticAction, message: 'reason=key_prefix_unusual');
+    }
+
     final systemCtx = _geminiSafeContext(suggestion);
-    final body = {
-      'contents': [{'role': 'user', 'parts': [{'text': '$systemCtx\n\nسؤال کاربر:\n${userText.trim()}'}]}],
-      'generationConfig': {'temperature': 0.4, 'maxOutputTokens': 512},
+    final bodyMap = {
+      'contents': [
+        {
+          'parts': [
+            {'text': '$systemCtx\n\nسؤال کاربر:\n${userText.trim()}'},
+          ],
+        }
+      ],
+      'generationConfig': {
+        'temperature': 0.4,
+        'maxOutputTokens': 512,
+      },
     };
-    try {
-      final res = await http.post(uri, headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Accept': 'application/json',
-        'x-goog-api-key': key,
-      }, body: json.encode(body)).timeout(const Duration(seconds: 25));
+    final bodyStr = json.encode(bodyMap);
+
+    String redactSecrets(String s) {
+      var out = s;
+      try {
+        out = out.replaceAll(RegExp(r'AIza[0-9A-Za-z_\-]{10,}'), 'AIza***REDACTED***');
+      } catch (_) {}
+      return out;
+    }
+
+    Map<String, dynamic> parseErrorBody(http.Response res) {
+      final headersSafe = <String, String>{};
+      res.headers.forEach((k, v) {
+        final lk = k.toLowerCase();
+        if (lk.contains('key') || lk.contains('auth') || lk.contains('cookie')) return;
+        if (lk == 'content-type' ||
+            lk == 'content-length' ||
+            lk.startsWith('x-') ||
+            lk == 'server' ||
+            lk == 'date') {
+          headersSafe[k] = v.length > 120 ? '${v.substring(0, 120)}…' : v;
+        }
+      });
+
       Map<String, dynamic>? decoded;
       try {
         final d = json.decode(res.body);
         if (d is Map) decoded = Map<String, dynamic>.from(d);
       } catch (_) {}
+
+      String status = '';
+      String apiMessage = '';
+      String errCode = '';
+      if (decoded != null && decoded['error'] is Map) {
+        final err = Map<String, dynamic>.from(decoded['error'] as Map);
+        status = '${err['status'] ?? ''}';
+        apiMessage = '${err['message'] ?? ''}';
+        errCode = '${err['code'] ?? ''}';
+      }
+
+      String bodyKind = decoded != null ? 'json' : 'non_json';
+      String bodySnippet = '';
+      if (decoded == null) {
+        final raw = redactSecrets(res.body.replaceAll(RegExp(r'\s+'), ' ').trim());
+        bodySnippet = raw.length > 240 ? '${raw.substring(0, 240)}…' : raw;
+      } else {
+        bodySnippet = redactSecrets(
+          'code=$errCode status=$status message=${apiMessage.length > 180 ? '${apiMessage.substring(0, 180)}…' : apiMessage}',
+        );
+      }
+
+      return {
+        'decoded': decoded,
+        'status': status,
+        'apiMessage': apiMessage,
+        'errCode': errCode,
+        'bodyKind': bodyKind,
+        'bodySnippet': bodySnippet,
+        'headersSafe': headersSafe,
+      };
+    }
+
+    Future<http.Response> postModel(String model) {
+      final uri = Uri.parse(
+        'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
+      );
+      return http
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Accept': 'application/json',
+              'x-goog-api-key': key,
+            },
+            body: bodyStr,
+          )
+          .timeout(const Duration(seconds: 35));
+    }
+
+    _geminiApiLog('request_started', action: diagnosticAction);
+
+    try {
+      http.Response? res;
+      String usedModel = _kGeminiModel;
+      Object? lastTransportError;
+
+      for (final model in _kGeminiModelFallback) {
+        usedModel = model;
+        try {
+          res = await postModel(model);
+          // مدل ناموجود → مدل بعدی
+          if (res.statusCode == 404) {
+            final pe = parseErrorBody(res);
+            _geminiApiLog(
+              'request_failed',
+              action: diagnosticAction,
+              httpStatus: 404,
+              apiStatus: '${pe['status']}',
+              message: 'model=$model not_found ${pe['bodySnippet']}',
+            );
+            continue;
+          }
+          break;
+        } on TimeoutException catch (e) {
+          lastTransportError = e;
+          _geminiApiLog(
+            'transport_exception',
+            action: diagnosticAction,
+            exceptionType: 'TimeoutException',
+            message: 'model=$model timeout_35s',
+          );
+          res = null;
+          continue;
+        } catch (e) {
+          lastTransportError = e;
+          _geminiApiLog(
+            'transport_exception',
+            action: diagnosticAction,
+            exceptionType: e.runtimeType.toString(),
+            message: 'model=$model',
+          );
+          res = null;
+          continue;
+        }
+      }
+
+      if (res == null) {
+        return {
+          'ok': false,
+          'code': 'network',
+          'msg': lastTransportError is TimeoutException
+              ? 'پاسخ Gemini طول کشید (بیش از ۳۵ ثانیه). اگر VPN وصل است یک‌بار بدون فیلتر شدید یا با سرور دیگر امتحان کنید.'
+              : 'ارتباط با سرور Gemini برقرار نشد. اینترنت یا مسدود بودن generativelanguage.googleapis.com را بررسی کنید.',
+        };
+      }
+
+      Map<String, dynamic>? decoded;
+      try {
+        final d = json.decode(res.body);
+        if (d is Map) decoded = Map<String, dynamic>.from(d);
+      } catch (_) {}
+
       if (res.statusCode == 200 && decoded != null) {
         final candidates = decoded['candidates'];
         String responseText = '';
@@ -12828,33 +12980,67 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           _geminiApiLog('response_empty', action: diagnosticAction, httpStatus: res.statusCode);
           return {'ok': false, 'code': 'empty', 'msg': 'پاسخ خالی از Gemini دریافت شد.'};
         }
-        _geminiApiLog('request_success', action: diagnosticAction, httpStatus: res.statusCode);
-        return {'ok': true, 'text': responseText};
+        _geminiApiLog(
+          'request_success',
+          action: diagnosticAction,
+          httpStatus: res.statusCode,
+          message: 'model=$usedModel',
+        );
+        return {'ok': true, 'text': responseText, 'model': usedModel};
       }
+
+      final pe = parseErrorBody(res);
+      final status = '${pe['status']}';
+      final apiMessage = '${pe['apiMessage']}';
+      final errCode = '${pe['errCode']}';
+      final bodySnippet = '${pe['bodySnippet']}';
+
+      _geminiApiLog(
+        'request_failed',
+        action: diagnosticAction,
+        httpStatus: res.statusCode,
+        apiStatus: status.isEmpty ? null : status,
+        message: 'model=$usedModel kind=${pe['bodyKind']} code=$errCode ${bodySnippet.isEmpty ? '' : bodySnippet}',
+      );
+
       String code = 'http_${res.statusCode}';
       String msg = 'خطای Gemini (کد ${res.statusCode})';
-      String status = '', apiMessage = '';
-      if (decoded != null && decoded['error'] is Map) {
-        final err = Map<String, dynamic>.from(decoded['error'] as Map);
-        status = '${err['status'] ?? ''}';
-        apiMessage = '${err['message'] ?? ''}';
-      }
-      _geminiApiLog('request_failed', action: diagnosticAction, httpStatus: res.statusCode,
-          apiStatus: status.isEmpty ? null : status,
-          message: apiMessage.isNotEmpty ? apiMessage : (decoded == null ? 'non_json_error_response' : 'error_object_missing'));
       if (status.contains('INVALID') || res.statusCode == 400) {
-        code = 'invalid'; msg = 'کلید نامعتبر است یا درخواست پذیرفته نشد.';
+        code = 'invalid';
+        msg = apiMessage.isNotEmpty
+            ? (apiMessage.length > 160 ? '${apiMessage.substring(0, 160)}…' : apiMessage)
+            : 'کلید نامعتبر است یا درخواست پذیرفته نشد.';
       } else if (status.contains('PERMISSION') || res.statusCode == 403) {
-        code = 'forbidden'; msg = 'دسترسی کلید محدود است یا API فعال نیست.';
+        code = 'forbidden';
+        if (apiMessage.isNotEmpty) {
+          msg = apiMessage.length > 180 ? '${apiMessage.substring(0, 180)}…' : apiMessage;
+        } else if ('${pe['bodyKind']}' == 'non_json') {
+          msg =
+              'سرور Gemini پاسخ ۴۰۳ غیرJSON داد (احتمالاً محدودیت شبکه/کلید یا API غیرفعال). در Google AI Studio مطمئن شوید Generative Language API برای این کلید فعال است و محدودیت IP/اپلیکیشن مانع نیست.';
+        } else {
+          msg = 'دسترسی کلید محدود است یا Generative Language API برای این پروژه فعال نیست.';
+        }
       } else if (res.statusCode == 429 || status.contains('RESOURCE_EXHAUSTED')) {
-        code = 'quota'; msg = 'سهمیه یا محدودیت نرخ Gemini پر شده است. کمی بعد دوباره تلاش کنید.';
+        code = 'quota';
+        msg = 'سهمیه یا محدودیت نرخ Gemini پر شده است. کمی بعد دوباره تلاش کنید.';
+      } else if (res.statusCode == 404) {
+        code = 'model';
+        msg = 'مدل در دسترس این کلید نیست. اپ مدل‌های جایگزین را هم امتحان کرد.';
       } else if (apiMessage.isNotEmpty) {
         msg = apiMessage.length > 160 ? '${apiMessage.substring(0, 160)}…' : apiMessage;
       }
       return {'ok': false, 'code': code, 'msg': msg};
     } catch (e) {
-      _geminiApiLog('transport_exception', action: diagnosticAction, exceptionType: e.runtimeType.toString());
-      return {'ok': false, 'code': 'network', 'msg': 'ارتباط با سرور Gemini برقرار نشد. اینترنت را بررسی کنید.'};
+      _geminiApiLog(
+        'transport_exception',
+        action: diagnosticAction,
+        exceptionType: e.runtimeType.toString(),
+      );
+      return {
+        'ok': false,
+        'code': 'network',
+        'msg': 'ارتباط با سرور Gemini برقرار نشد. اینترنت را بررسی کنید.',
+      };
     }
   }
 

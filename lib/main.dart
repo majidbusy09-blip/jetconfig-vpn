@@ -28,8 +28,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.32';
-const int appVersionCode = 332;
+const String appVersion = 'v2.6.33';
+const int appVersionCode = 333;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -12201,15 +12201,19 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   // ─── هوش داخلی JET + Gemini اختیاری (BYOK) — بدون تغییر هسته VPN ───
-  static const String _kGeminiSecureKey = 'jet_gemini_api_key';
-  /// مدل رسمی Google AI (Generative Language API)
-  /// مدل پیش‌فرض معتبر API رسمی (gemini-3.8-flash وجود ندارد و باعث 403/خطا می‌شد)
+  /// کلید قدیمی تک‌تایی (مهاجرت به ساختار چندکلیدی)
+  static const String _kGeminiLegacySecureKey = 'jet_gemini_api_key';
+  static const String _kGeminiMetaPrefsKey = 'jet_gemini_keys_meta_v1';
+  static const String _kGeminiSecurePrefix = 'jet_gemini_key_';
+  /// فقط به‌عنوان آخرین fallback اگر list/تست خالی بود
   static const String _kGeminiModel = 'gemini-2.0-flash';
   static const List<String> _kGeminiModelFallback = [
     'gemini-2.0-flash',
     'gemini-2.5-flash',
     'gemini-1.5-flash',
+    'gemini-1.5-flash-latest',
   ];
+  static const int _kGeminiMaxProbeModels = 6;
   static const String _kAiLogKey = 'jet_ai_conn_log_v2';
   static const int _kAiLogMax = 200;
   static const String _kAiSpeedDayKey = 'jet_ai_speed_day';
@@ -12727,34 +12731,138 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     }
   }
 
-  Future<String?> _geminiLoadKey() async {
+  String _geminiSecureId(String id) => '$_kGeminiSecurePrefix$id';
+
+  Future<Map<String, dynamic>> _geminiLoadMeta() async {
     try {
-      final k = await _secureStore.read(key: _kGeminiSecureKey);
-      if (k == null) return null;
-      final trimmed = k.trim();
-      return trimmed.isEmpty ? null : trimmed;
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kGeminiMetaPrefsKey);
+      if (raw != null && raw.isNotEmpty) {
+        final d = json.decode(raw);
+        if (d is Map) return Map<String, dynamic>.from(d);
+      }
+    } catch (_) {}
+    return {
+      'activeId': null,
+      'autoFailover': false,
+      'keys': <dynamic>[],
+    };
+  }
+
+  Future<void> _geminiSaveMeta(Map<String, dynamic> meta) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kGeminiMetaPrefsKey, json.encode(meta));
+  }
+
+  /// مهاجرت کلید تک‌تایی قدیمی به پروفایل اول
+  Future<Map<String, dynamic>> _geminiEnsureMigrated() async {
+    final meta = await _geminiLoadMeta();
+    final keys = (meta['keys'] is List) ? List<dynamic>.from(meta['keys'] as List) : <dynamic>[];
+    if (keys.isNotEmpty) return meta;
+    try {
+      final legacy = await _secureStore.read(key: _kGeminiLegacySecureKey);
+      if (legacy != null && legacy.trim().isNotEmpty) {
+        final id = 'k${DateTime.now().millisecondsSinceEpoch}';
+        await _secureStore.write(key: _geminiSecureId(id), value: legacy.trim());
+        keys.add({
+          'id': id,
+          'name': 'کلید اصلی',
+          'status': 'saved',
+          'modelsListed': <String>[],
+          'modelsOk': <String>[],
+          'activeModel': null,
+          'lastTestAt': null,
+          'lastError': null,
+        });
+        meta['keys'] = keys;
+        meta['activeId'] = id;
+        await _geminiSaveMeta(meta);
+        _geminiApiLog('migration_legacy_key', action: 'key_storage', message: 'migrated=1');
+      }
+    } catch (e) {
+      _geminiApiLog('migration_failed', action: 'key_storage', exceptionType: e.runtimeType.toString());
+    }
+    return meta;
+  }
+
+  Future<String?> _geminiLoadKeyById(String id) async {
+    try {
+      final k = await _secureStore.read(key: _geminiSecureId(id));
+      if (k == null || k.trim().isEmpty) return null;
+      return k.trim();
     } catch (e) {
       _geminiApiLog('secure_storage_read_failed', action: 'key_storage', exceptionType: e.runtimeType.toString());
       return null;
     }
   }
 
-  Future<void> _geminiSaveKey(String key) async {
+  Future<String?> _geminiLoadKey() async {
+    final meta = await _geminiEnsureMigrated();
+    final activeId = meta['activeId']?.toString();
+    if (activeId == null || activeId.isEmpty) return null;
+    return _geminiLoadKeyById(activeId);
+  }
+
+  Future<void> _geminiSaveKeyForId(String id, String key) async {
     final k = key.trim();
     if (k.isEmpty) {
-      await _secureStore.delete(key: _kGeminiSecureKey);
+      await _secureStore.delete(key: _geminiSecureId(id));
       return;
     }
-    await _secureStore.write(key: _kGeminiSecureKey, value: k);
+    await _secureStore.write(key: _geminiSecureId(id), value: k);
+  }
+
+  Future<void> _geminiDeleteKeyProfile(String id) async {
+    try {
+      await _secureStore.delete(key: _geminiSecureId(id));
+    } catch (_) {}
+    final meta = await _geminiLoadMeta();
+    final keys = (meta['keys'] is List) ? List<Map<String, dynamic>>.from(
+      (meta['keys'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+    ) : <Map<String, dynamic>>[];
+    keys.removeWhere((e) => '${e['id']}' == id);
+    meta['keys'] = keys;
+    if ('${meta['activeId']}' == id) {
+      meta['activeId'] = keys.isEmpty ? null : keys.first['id'];
+    }
+    await _geminiSaveMeta(meta);
+  }
+
+  /// سازگاری با کد قدیمی
+  Future<void> _geminiSaveKey(String key) async {
+    final meta = await _geminiEnsureMigrated();
+    var activeId = meta['activeId']?.toString();
+    if (activeId == null || activeId.isEmpty) {
+      activeId = 'k${DateTime.now().millisecondsSinceEpoch}';
+      final keys = (meta['keys'] is List) ? List<dynamic>.from(meta['keys'] as List) : <dynamic>[];
+      keys.add({
+        'id': activeId,
+        'name': 'کلید ${keys.length + 1}',
+        'status': 'saved',
+        'modelsListed': <String>[],
+        'modelsOk': <String>[],
+        'activeModel': null,
+        'lastTestAt': null,
+        'lastError': null,
+      });
+      meta['keys'] = keys;
+      meta['activeId'] = activeId;
+    }
+    await _geminiSaveKeyForId(activeId, key);
+    await _geminiSaveMeta(meta);
   }
 
   Future<void> _geminiDeleteKey() async {
+    final meta = await _geminiLoadMeta();
+    final activeId = meta['activeId']?.toString();
+    if (activeId != null && activeId.isNotEmpty) {
+      await _geminiDeleteKeyProfile(activeId);
+    }
     try {
-      await _secureStore.delete(key: _kGeminiSecureKey);
+      await _secureStore.delete(key: _kGeminiLegacySecureKey);
     } catch (_) {}
   }
 
-  /// خلاصه غیرحساس برای Gemini — بدون کانفیگ، رمز، پرداخت، ترافیک
   String _geminiSafeContext(Map<String, dynamic>? suggestion) {
     final buf = StringBuffer();
     buf.writeln('اپ: JET VPN $appVersion (build $appVersionCode)');
@@ -12783,32 +12891,114 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     return buf.toString();
   }
 
-  /// درخواست واقعی به API رسمی Gemini — کلید فقط در حافظه موقت این فراخوانی
-  Future<Map<String, dynamic>> _geminiGenerate({
+  String _redactSecrets(String s) {
+    try {
+      return s.replaceAll(RegExp(r'AIza[0-9A-Za-z_\-]{10,}'), 'AIza***REDACTED***');
+    } catch (_) {
+      return s;
+    }
+  }
+
+  /// فهرست مدل‌های API برای یک کلید
+  Future<Map<String, dynamic>> _geminiListModels(String apiKey) async {
+    final key = apiKey.trim();
+    if (key.isEmpty) {
+      return {'ok': false, 'code': 'no_key', 'msg': 'کلید خالی است', 'models': <String>[]};
+    }
+    final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models');
+    try {
+      final res = await http.get(uri, headers: {
+        'Accept': 'application/json',
+        'x-goog-api-key': key,
+      }).timeout(const Duration(seconds: 25));
+      Map<String, dynamic>? decoded;
+      try {
+        final d = json.decode(res.body);
+        if (d is Map) decoded = Map<String, dynamic>.from(d);
+      } catch (_) {}
+      if (res.statusCode != 200 || decoded == null) {
+        String msg = 'خطای list مدل‌ها (${res.statusCode})';
+        if (decoded != null && decoded['error'] is Map) {
+          final err = Map<String, dynamic>.from(decoded['error'] as Map);
+          final m = '${err['message'] ?? ''}';
+          if (m.isNotEmpty) msg = m.length > 160 ? '${m.substring(0, 160)}…' : m;
+        } else if (res.body.isNotEmpty) {
+          final sn = _redactSecrets(res.body.replaceAll(RegExp(r'\s+'), ' ').trim());
+          _geminiApiLog('list_models_failed', action: 'discover', httpStatus: res.statusCode,
+              message: sn.length > 180 ? sn.substring(0, 180) : sn);
+        }
+        return {'ok': false, 'code': 'http_${res.statusCode}', 'msg': msg, 'models': <String>[]};
+      }
+      final models = <String>[];
+      final rawList = decoded['models'];
+      if (rawList is List) {
+        for (final m in rawList) {
+          if (m is! Map) continue;
+          final name = '${m['name'] ?? ''}'; // models/xxx
+          final methods = m['supportedGenerationMethods'];
+          final canGen = methods is List && methods.map((e) => '$e').contains('generateContent');
+          if (!canGen) continue;
+          var id = name;
+          if (id.startsWith('models/')) id = id.substring(7);
+          // فقط مدل‌های متنی متعارف — Live/embedding کنار
+          final low = id.toLowerCase();
+          if (low.contains('embed') || low.contains('aqa') || low.contains('tts') || low.contains('live')) {
+            continue;
+          }
+          if (id.isNotEmpty) models.add(id);
+        }
+      }
+      _geminiApiLog('list_models_ok', action: 'discover', httpStatus: 200, message: 'count=${models.length}');
+      return {'ok': true, 'models': models};
+    } catch (e) {
+      _geminiApiLog('list_models_exception', action: 'discover', exceptionType: e.runtimeType.toString());
+      return {'ok': false, 'code': 'network', 'msg': 'دریافت فهرست مدل‌ها ناموفق بود', 'models': <String>[]};
+    }
+  }
+
+  /// آزمایش سبک generateContent روی چند مدل
+  Future<Map<String, dynamic>> _geminiProbeModels(String apiKey, List<String> candidates) async {
+    final okModels = <String>[];
+    final failed = <Map<String, String>>[];
+    final toTry = candidates.take(_kGeminiMaxProbeModels).toList();
+    if (toTry.isEmpty) {
+      toTry.addAll(_kGeminiModelFallback.take(_kGeminiMaxProbeModels));
+    }
+    for (final model in toTry) {
+      final r = await _geminiGenerateRaw(
+        apiKey: apiKey,
+        model: model,
+        userText: 'فقط یک کلمه بگو: آماده',
+        suggestion: null,
+        diagnosticAction: 'probe',
+      );
+      if (r['ok'] == true) {
+        okModels.add(model);
+      } else {
+        failed.add({'model': model, 'code': '${r['code']}', 'msg': '${r['msg']}'});
+        // 403 روی کلید — ادامه روی مدل‌های دیگر معمولاً بی‌فایده است
+        if ('${r['code']}' == 'forbidden' || '${r['code']}' == 'invalid') {
+          break;
+        }
+      }
+      await Future.delayed(const Duration(milliseconds: 350));
+    }
+    return {'okModels': okModels, 'failed': failed};
+  }
+
+  Future<Map<String, dynamic>> _geminiGenerateRaw({
     required String apiKey,
+    required String model,
     required String userText,
     Map<String, dynamic>? suggestion,
     String diagnosticAction = 'chat',
   }) async {
     final key = apiKey.trim();
     if (key.isEmpty) {
-      _geminiApiLog('local_validation_failed', action: diagnosticAction, message: 'reason=no_key');
       return {'ok': false, 'code': 'no_key', 'msg': 'کلید Gemini وارد نشده است.'};
     }
-    if (key.length < 20) {
-      _geminiApiLog('local_validation_failed', action: diagnosticAction, message: 'reason=key_format');
-      return {
-        'ok': false,
-        'code': 'invalid',
-        'msg': 'فرمت کلید نامعتبر به نظر می‌رسد (خیلی کوتاه).',
-      };
-    }
-    if (!key.startsWith('AIza')) {
-      _geminiApiLog('local_validation_note', action: diagnosticAction, message: 'reason=key_prefix_unusual');
-    }
-
     final systemCtx = _geminiSafeContext(suggestion);
-    final bodyMap = {
+    final bodyStr = json.encode({
       'contents': [
         {
           'parts': [
@@ -12816,78 +13006,13 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           ],
         }
       ],
-      'generationConfig': {
-        'temperature': 0.4,
-        'maxOutputTokens': 512,
-      },
-    };
-    final bodyStr = json.encode(bodyMap);
-
-    String redactSecrets(String s) {
-      var out = s;
-      try {
-        out = out.replaceAll(RegExp(r'AIza[0-9A-Za-z_\-]{10,}'), 'AIza***REDACTED***');
-      } catch (_) {}
-      return out;
-    }
-
-    Map<String, dynamic> parseErrorBody(http.Response res) {
-      final headersSafe = <String, String>{};
-      res.headers.forEach((k, v) {
-        final lk = k.toLowerCase();
-        if (lk.contains('key') || lk.contains('auth') || lk.contains('cookie')) return;
-        if (lk == 'content-type' ||
-            lk == 'content-length' ||
-            lk.startsWith('x-') ||
-            lk == 'server' ||
-            lk == 'date') {
-          headersSafe[k] = v.length > 120 ? '${v.substring(0, 120)}…' : v;
-        }
-      });
-
-      Map<String, dynamic>? decoded;
-      try {
-        final d = json.decode(res.body);
-        if (d is Map) decoded = Map<String, dynamic>.from(d);
-      } catch (_) {}
-
-      String status = '';
-      String apiMessage = '';
-      String errCode = '';
-      if (decoded != null && decoded['error'] is Map) {
-        final err = Map<String, dynamic>.from(decoded['error'] as Map);
-        status = '${err['status'] ?? ''}';
-        apiMessage = '${err['message'] ?? ''}';
-        errCode = '${err['code'] ?? ''}';
-      }
-
-      String bodyKind = decoded != null ? 'json' : 'non_json';
-      String bodySnippet = '';
-      if (decoded == null) {
-        final raw = redactSecrets(res.body.replaceAll(RegExp(r'\s+'), ' ').trim());
-        bodySnippet = raw.length > 240 ? '${raw.substring(0, 240)}…' : raw;
-      } else {
-        bodySnippet = redactSecrets(
-          'code=$errCode status=$status message=${apiMessage.length > 180 ? '${apiMessage.substring(0, 180)}…' : apiMessage}',
-        );
-      }
-
-      return {
-        'decoded': decoded,
-        'status': status,
-        'apiMessage': apiMessage,
-        'errCode': errCode,
-        'bodyKind': bodyKind,
-        'bodySnippet': bodySnippet,
-        'headersSafe': headersSafe,
-      };
-    }
-
-    Future<http.Response> postModel(String model) {
-      final uri = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
-      );
-      return http
+      'generationConfig': {'temperature': 0.4, 'maxOutputTokens': 512},
+    });
+    final uri = Uri.parse(
+      'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
+    );
+    try {
+      final res = await http
           .post(
             uri,
             headers: {
@@ -12898,64 +13023,6 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             body: bodyStr,
           )
           .timeout(const Duration(seconds: 35));
-    }
-
-    _geminiApiLog('request_started', action: diagnosticAction);
-
-    try {
-      http.Response? res;
-      String usedModel = _kGeminiModel;
-      Object? lastTransportError;
-
-      for (final model in _kGeminiModelFallback) {
-        usedModel = model;
-        try {
-          res = await postModel(model);
-          // مدل ناموجود → مدل بعدی
-          if (res.statusCode == 404) {
-            final pe = parseErrorBody(res);
-            _geminiApiLog(
-              'request_failed',
-              action: diagnosticAction,
-              httpStatus: 404,
-              apiStatus: '${pe['status']}',
-              message: 'model=$model not_found ${pe['bodySnippet']}',
-            );
-            continue;
-          }
-          break;
-        } on TimeoutException catch (e) {
-          lastTransportError = e;
-          _geminiApiLog(
-            'transport_exception',
-            action: diagnosticAction,
-            exceptionType: 'TimeoutException',
-            message: 'model=$model timeout_35s',
-          );
-          res = null;
-          continue;
-        } catch (e) {
-          lastTransportError = e;
-          _geminiApiLog(
-            'transport_exception',
-            action: diagnosticAction,
-            exceptionType: e.runtimeType.toString(),
-            message: 'model=$model',
-          );
-          res = null;
-          continue;
-        }
-      }
-
-      if (res == null) {
-        return {
-          'ok': false,
-          'code': 'network',
-          'msg': lastTransportError is TimeoutException
-              ? 'پاسخ Gemini طول کشید (بیش از ۳۵ ثانیه). اگر VPN وصل است یک‌بار بدون فیلتر شدید یا با سرور دیگر امتحان کنید.'
-              : 'ارتباط با سرور Gemini برقرار نشد. اینترنت یا مسدود بودن generativelanguage.googleapis.com را بررسی کنید.',
-        };
-      }
 
       Map<String, dynamic>? decoded;
       try {
@@ -12977,71 +13044,121 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           }
         }
         if (responseText.isEmpty) {
-          _geminiApiLog('response_empty', action: diagnosticAction, httpStatus: res.statusCode);
+          _geminiApiLog('response_empty', action: diagnosticAction, httpStatus: 200, message: 'model=$model');
           return {'ok': false, 'code': 'empty', 'msg': 'پاسخ خالی از Gemini دریافت شد.'};
         }
-        _geminiApiLog(
-          'request_success',
-          action: diagnosticAction,
-          httpStatus: res.statusCode,
-          message: 'model=$usedModel',
-        );
-        return {'ok': true, 'text': responseText, 'model': usedModel};
+        _geminiApiLog('request_success', action: diagnosticAction, httpStatus: 200, message: 'model=$model');
+        return {'ok': true, 'text': responseText, 'model': model};
       }
 
-      final pe = parseErrorBody(res);
-      final status = '${pe['status']}';
-      final apiMessage = '${pe['apiMessage']}';
-      final errCode = '${pe['errCode']}';
-      final bodySnippet = '${pe['bodySnippet']}';
-
-      _geminiApiLog(
-        'request_failed',
-        action: diagnosticAction,
-        httpStatus: res.statusCode,
-        apiStatus: status.isEmpty ? null : status,
-        message: 'model=$usedModel kind=${pe['bodyKind']} code=$errCode ${bodySnippet.isEmpty ? '' : bodySnippet}',
-      );
+      String status = '', apiMessage = '', errCode = '';
+      if (decoded != null && decoded['error'] is Map) {
+        final err = Map<String, dynamic>.from(decoded['error'] as Map);
+        status = '${err['status'] ?? ''}';
+        apiMessage = '${err['message'] ?? ''}';
+        errCode = '${err['code'] ?? ''}';
+      }
+      final bodyKind = decoded != null ? 'json' : 'non_json';
+      String snippet = '';
+      if (decoded == null) {
+        snippet = _redactSecrets(res.body.replaceAll(RegExp(r'\s+'), ' ').trim());
+        if (snippet.length > 200) snippet = '${snippet.substring(0, 200)}…';
+      } else {
+        snippet = 'code=$errCode status=$status msg=${apiMessage.length > 120 ? '${apiMessage.substring(0, 120)}…' : apiMessage}';
+      }
+      _geminiApiLog('request_failed', action: diagnosticAction, httpStatus: res.statusCode,
+          apiStatus: status.isEmpty ? null : status, message: 'model=$model kind=$bodyKind $snippet');
 
       String code = 'http_${res.statusCode}';
       String msg = 'خطای Gemini (کد ${res.statusCode})';
       if (status.contains('INVALID') || res.statusCode == 400) {
         code = 'invalid';
-        msg = apiMessage.isNotEmpty
-            ? (apiMessage.length > 160 ? '${apiMessage.substring(0, 160)}…' : apiMessage)
-            : 'کلید نامعتبر است یا درخواست پذیرفته نشد.';
+        msg = apiMessage.isNotEmpty ? (apiMessage.length > 160 ? '${apiMessage.substring(0, 160)}…' : apiMessage) : 'کلید یا درخواست نامعتبر است.';
       } else if (status.contains('PERMISSION') || res.statusCode == 403) {
         code = 'forbidden';
-        if (apiMessage.isNotEmpty) {
-          msg = apiMessage.length > 180 ? '${apiMessage.substring(0, 180)}…' : apiMessage;
-        } else if ('${pe['bodyKind']}' == 'non_json') {
-          msg =
-              'سرور Gemini پاسخ ۴۰۳ غیرJSON داد (احتمالاً محدودیت شبکه/کلید یا API غیرفعال). در Google AI Studio مطمئن شوید Generative Language API برای این کلید فعال است و محدودیت IP/اپلیکیشن مانع نیست.';
-        } else {
-          msg = 'دسترسی کلید محدود است یا Generative Language API برای این پروژه فعال نیست.';
-        }
+        msg = apiMessage.isNotEmpty
+            ? (apiMessage.length > 180 ? '${apiMessage.substring(0, 180)}…' : apiMessage)
+            : 'دسترسی کلید محدود است یا API برای این پروژه فعال نیست.';
       } else if (res.statusCode == 429 || status.contains('RESOURCE_EXHAUSTED')) {
         code = 'quota';
-        msg = 'سهمیه یا محدودیت نرخ Gemini پر شده است. کمی بعد دوباره تلاش کنید.';
+        msg = 'سهمیه یا محدودیت نرخ پر شده است.';
       } else if (res.statusCode == 404) {
         code = 'model';
-        msg = 'مدل در دسترس این کلید نیست. اپ مدل‌های جایگزین را هم امتحان کرد.';
+        msg = 'مدل در دسترس این کلید نیست.';
       } else if (apiMessage.isNotEmpty) {
         msg = apiMessage.length > 160 ? '${apiMessage.substring(0, 160)}…' : apiMessage;
       }
       return {'ok': false, 'code': code, 'msg': msg};
+    } on TimeoutException {
+      _geminiApiLog('transport_exception', action: diagnosticAction, exceptionType: 'TimeoutException', message: 'model=$model');
+      return {'ok': false, 'code': 'network', 'msg': 'پاسخ Gemini طول کشید. شبکه یا فیلتر را بررسی کنید.'};
     } catch (e) {
-      _geminiApiLog(
-        'transport_exception',
-        action: diagnosticAction,
-        exceptionType: e.runtimeType.toString(),
-      );
-      return {
-        'ok': false,
-        'code': 'network',
-        'msg': 'ارتباط با سرور Gemini برقرار نشد. اینترنت را بررسی کنید.',
-      };
+      _geminiApiLog('transport_exception', action: diagnosticAction, exceptionType: e.runtimeType.toString(), message: 'model=$model');
+      return {'ok': false, 'code': 'network', 'msg': 'ارتباط با سرور Gemini برقرار نشد.'};
     }
+  }
+
+  Future<Map<String, dynamic>> _geminiGenerate({
+    required String apiKey,
+    required String userText,
+    Map<String, dynamic>? suggestion,
+    String diagnosticAction = 'chat',
+    String? preferredModel,
+  }) async {
+    final meta = await _geminiEnsureMigrated();
+    final activeId = meta['activeId']?.toString();
+    List<String> tryModels = [];
+    if (preferredModel != null && preferredModel.isNotEmpty) {
+      tryModels.add(preferredModel);
+    }
+    if (activeId != null) {
+      final keys = (meta['keys'] is List) ? List<Map<String, dynamic>>.from(
+        (meta['keys'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+      ) : <Map<String, dynamic>>[];
+      Map<String, dynamic>? profile;
+      for (final k in keys) {
+        if ('${k['id']}' == activeId) {
+          profile = k;
+          break;
+        }
+      }
+      if (profile != null) {
+        final am = '${profile['activeModel'] ?? ''}';
+        if (am.isNotEmpty && !tryModels.contains(am)) tryModels.add(am);
+        final okList = profile['modelsOk'];
+        if (okList is List) {
+          for (final m in okList) {
+            final s = '$m';
+            if (s.isNotEmpty && !tryModels.contains(s)) tryModels.add(s);
+          }
+        }
+      }
+    }
+    for (final m in _kGeminiModelFallback) {
+      if (!tryModels.contains(m)) tryModels.add(m);
+    }
+    if (tryModels.isEmpty) tryModels.add(_kGeminiModel);
+
+    _geminiApiLog('request_started', action: diagnosticAction, message: 'candidates=${tryModels.length}');
+
+    Map<String, dynamic>? lastFail;
+    for (final model in tryModels) {
+      final r = await _geminiGenerateRaw(
+        apiKey: apiKey,
+        model: model,
+        userText: userText,
+        suggestion: suggestion,
+        diagnosticAction: diagnosticAction,
+      );
+      if (r['ok'] == true) return r;
+      lastFail = r;
+      final code = '${r['code']}';
+      // فقط برای مدل ناموجود سراغ بعدی برو
+      if (code != 'model' && code != 'http_404') {
+        break;
+      }
+    }
+    return lastFail ?? {'ok': false, 'code': 'error', 'msg': 'درخواست Gemini ناموفق بود.'};
   }
 
   Future<Map<String, dynamic>> _geminiValidateKey(String apiKey) async {
@@ -13051,6 +13168,129 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       suggestion: null,
       diagnosticAction: 'wizard_test',
     );
+  }
+
+  /// افزودن کلید + list + probe و ذخیره نتایج
+  Future<Map<String, dynamic>> _geminiAddAndDiscover({
+    required String apiKey,
+    required String displayName,
+  }) async {
+    final key = apiKey.trim();
+    if (key.length < 20) {
+      return {'ok': false, 'msg': 'کلید خیلی کوتاه است.'};
+    }
+    final id = 'k${DateTime.now().millisecondsSinceEpoch}';
+    await _geminiSaveKeyForId(id, key);
+
+    final listRes = await _geminiListModels(key);
+    final listed = (listRes['models'] is List)
+        ? (listRes['models'] as List).map((e) => '$e').toList()
+        : <String>[];
+
+    List<String> probeTargets = listed;
+    if (probeTargets.isEmpty) {
+      probeTargets = List<String>.from(_kGeminiModelFallback);
+    }
+    // اولویت flash
+    probeTargets.sort((a, b) {
+      int score(String s) {
+        final l = s.toLowerCase();
+        if (l.contains('flash') && !l.contains('lite')) return 0;
+        if (l.contains('flash')) return 1;
+        if (l.contains('pro')) return 2;
+        return 3;
+      }
+      return score(a).compareTo(score(b));
+    });
+
+    final probe = await _geminiProbeModels(key, probeTargets);
+    final okModels = (probe['okModels'] is List)
+        ? (probe['okModels'] as List).map((e) => '$e').toList()
+        : <String>[];
+
+    final meta = await _geminiLoadMeta();
+    final keys = (meta['keys'] is List) ? List<Map<String, dynamic>>.from(
+      (meta['keys'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+    ) : <Map<String, dynamic>>[];
+
+    String status = 'error';
+    String? lastError;
+    if (okModels.isNotEmpty) {
+      status = 'ready';
+    } else if (listRes['ok'] == true && listed.isNotEmpty) {
+      status = 'listed_only';
+      lastError = 'مدل‌ها list شدند اما تست generateContent موفق نبود.';
+    } else {
+      status = 'error';
+      lastError = '${listRes['msg'] ?? 'شناسایی ناموفق'}';
+    }
+
+    final profile = {
+      'id': id,
+      'name': displayName.trim().isEmpty ? 'کلید ${keys.length + 1}' : displayName.trim(),
+      'status': status,
+      'modelsListed': listed,
+      'modelsOk': okModels,
+      'activeModel': okModels.isNotEmpty ? okModels.first : null,
+      'lastTestAt': DateTime.now().toIso8601String(),
+      'lastError': lastError,
+    };
+    keys.add(profile);
+    meta['keys'] = keys;
+    if (meta['activeId'] == null || okModels.isNotEmpty) {
+      meta['activeId'] = id;
+    }
+    await _geminiSaveMeta(meta);
+
+    if (okModels.isEmpty) {
+      return {
+        'ok': false,
+        'msg': lastError ?? 'هیچ مدل موفقی برای این کلید پیدا نشد.',
+        'profile': profile,
+      };
+    }
+    return {'ok': true, 'msg': 'کلید آماده است · مدل: ${okModels.first}', 'profile': profile};
+  }
+
+  Future<Map<String, dynamic>> _geminiRediscover(String id) async {
+    final key = await _geminiLoadKeyById(id);
+    if (key == null) return {'ok': false, 'msg': 'کلید یافت نشد'};
+    final meta = await _geminiLoadMeta();
+    final keys = (meta['keys'] is List) ? List<Map<String, dynamic>>.from(
+      (meta['keys'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+    ) : <Map<String, dynamic>>[];
+    final idx = keys.indexWhere((e) => '${e['id']}' == id);
+    if (idx < 0) return {'ok': false, 'msg': 'پروفایل یافت نشد'};
+
+    final listRes = await _geminiListModels(key);
+    final listed = (listRes['models'] is List)
+        ? (listRes['models'] as List).map((e) => '$e').toList()
+        : <String>[];
+    var probeTargets = listed.isNotEmpty ? listed : List<String>.from(_kGeminiModelFallback);
+    probeTargets.sort((a, b) {
+      final la = a.toLowerCase(), lb = b.toLowerCase();
+      final sa = la.contains('flash') ? 0 : 1;
+      final sb = lb.contains('flash') ? 0 : 1;
+      return sa.compareTo(sb);
+    });
+    final probe = await _geminiProbeModels(key, probeTargets);
+    final okModels = (probe['okModels'] is List)
+        ? (probe['okModels'] as List).map((e) => '$e').toList()
+        : <String>[];
+
+    keys[idx]['modelsListed'] = listed;
+    keys[idx]['modelsOk'] = okModels;
+    keys[idx]['activeModel'] = okModels.isNotEmpty ? okModels.first : keys[idx]['activeModel'];
+    keys[idx]['status'] = okModels.isNotEmpty ? 'ready' : 'error';
+    keys[idx]['lastTestAt'] = DateTime.now().toIso8601String();
+    keys[idx]['lastError'] = okModels.isEmpty ? (listRes['msg'] ?? 'تست ناموفق') : null;
+    meta['keys'] = keys;
+    await _geminiSaveMeta(meta);
+    return {
+      'ok': okModels.isNotEmpty,
+      'msg': okModels.isNotEmpty ? 'مدل‌های موفق: ${okModels.length}' : '${keys[idx]['lastError']}',
+      'profile': keys[idx],
+    };
   }
 
   Future<void> _openJetAiSpace() async {
@@ -13075,23 +13315,24 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     List<Map<String, dynamic>> logPreview = [];
     String? sheetMsg;
     bool sheetMsgError = false;
-    final geminiCtrl = TextEditingController();
+
+    final geminiKeyCtrl = TextEditingController();
+    final geminiNameCtrl = TextEditingController(text: 'کلید من');
     final geminiAskCtrl = TextEditingController();
-    var geminiHasKey = false;
-    var geminiStatus = 'none'; // none | saved | ready | invalid | quota | error | checking
     var geminiBusy = false;
     String geminiReply = '';
-    var geminiKeyFieldVisible = false;
-    var geminiWizardStep = 0;
+    var showAddKey = false;
+    Map<String, dynamic> geminiMeta = {
+      'activeId': null,
+      'autoFailover': false,
+      'keys': <dynamic>[],
+    };
 
     try {
-      // وضعیت کلید بدون نمایش خود کلید
-      try {
-        final existing = await _geminiLoadKey();
-        geminiHasKey = existing != null && existing.isNotEmpty;
-        geminiStatus = geminiHasKey ? 'saved' : 'none';
-      } catch (_) {}
+      geminiMeta = await _geminiEnsureMigrated();
+    } catch (_) {}
 
+    try {
       await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
@@ -13115,23 +13356,13 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                   });
                 }
 
-                String geminiStatusLabel() {
-                  switch (geminiStatus) {
-                    case 'saved':
-                      return 'کلید ذخیره شده · اتصال بررسی نشده';
-                    case 'ready':
-                      return 'اتصال Gemini تأیید شده';
-                    case 'checking':
-                      return 'در حال بررسی کلید…';
-                    case 'invalid':
-                      return 'کلید نامعتبر';
-                    case 'quota':
-                      return 'سهمیه/محدودیت نرخ';
-                    case 'error':
-                      return 'خطای ارتباط';
-                    default:
-                      return 'Gemini غیرفعال — کلید شخصی لازم است';
-                  }
+                List<Map<String, dynamic>> keyProfiles() {
+                  final keys = geminiMeta['keys'];
+                  if (keys is! List) return [];
+                  return keys
+                      .whereType<Map>()
+                      .map((e) => Map<String, dynamic>.from(e))
+                      .toList();
                 }
 
                 if (loading && suggestion['__started'] != true) {
@@ -13154,7 +13385,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                         s2 = Map<String, dynamic>.from(_aiLastSuggestion!);
                         final reasons = List<String>.from(
                             (s2['reasons'] is List) ? (s2['reasons'] as List).map((e) => '$e') : []);
-                        reasons.insert(0, 'همان پیشنهاد اخیر (کمتر از ۹۰ ثانیه پیش) — برای ثبات.');
+                        reasons.insert(0, 'همان پیشنهاد اخیر (کمتر از ۹۰ ثانیه پیش).');
                         s2['reasons'] = reasons;
                       } else {
                         if (serverList.isNotEmpty) {
@@ -13196,9 +13427,11 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 final mode = '${suggestion['mode'] ?? ''}';
                 final src = '${suggestion['source'] ?? ''}';
                 final conf = '${suggestion['confidence'] ?? 'low'}';
+                final profiles = keyProfiles();
+                final activeId = '${geminiMeta['activeId'] ?? ''}';
 
                 return Container(
-                  height: MediaQuery.of(ctx).size.height * 0.88,
+                  height: MediaQuery.of(ctx).size.height * 0.9,
                   decoration: const BoxDecoration(
                     borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
                     gradient: LinearGradient(
@@ -13240,7 +13473,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                     Text('هوش مصنوعی JET',
                                         style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 17)),
                                     SizedBox(height: 2),
-                                    Text('تحلیل روی دستگاه · بدون ارسال به سرور',
+                                    Text('پیشنهاد داخلی بالا · Gemini اختیاری پایین',
                                         style: TextStyle(color: Colors.white54, fontSize: 11.5)),
                                   ],
                                 ),
@@ -13272,93 +13505,16 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                     ? const Color(0xFF7F1D1D).withOpacity(0.9)
                                     : const Color(0xFF14532D).withOpacity(0.9),
                                 borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: sheetMsgError
-                                      ? Colors.redAccent.withOpacity(0.5)
-                                      : const Color(0xFF34D399).withOpacity(0.5),
-                                ),
                               ),
-                              child: Text(
-                                sheetMsg!,
-                                style: const TextStyle(color: Colors.white, fontSize: 12.5, height: 1.35),
-                              ),
+                              child: Text(sheetMsg!,
+                                  style: const TextStyle(color: Colors.white, fontSize: 12.5, height: 1.35)),
                             ),
                           ),
                         Expanded(
                           child: ListView(
-                            padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+                            padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
                             children: [
-                              Container(
-                                margin: const EdgeInsets.only(bottom: 14),
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF1B2336),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: const Color(0xFF22D3EE).withOpacity(0.35)),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Row(children: [
-                                      Icon(Icons.key_rounded, color: Color(0xFF22D3EE), size: 19),
-                                      SizedBox(width: 8),
-                                      Text('راه‌اندازی Gemini در ۳ مرحله',
-                                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14)),
-                                    ]),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      geminiWizardStep == 0
-                                          ? 'مرحله ۱ از ۳ · صفحه رسمی ساخت کلید را باز کنید.'
-                                          : geminiWizardStep == 1
-                                              ? 'مرحله ۲ از ۳ · در Google AI Studio کلید API بسازید و آن را کپی کنید. کلید را برای کسی نفرستید.'
-                                              : 'مرحله ۳ از ۳ · در بخش «دستیار Gemini» پایین صفحه، کلید را وارد و «ذخیره و تست» را بزنید.',
-                                      style: const TextStyle(color: Colors.white70, fontSize: 12, height: 1.5),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    SizedBox(
-                                      width: double.infinity,
-                                      child: ElevatedButton.icon(
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: const Color(0xFF22D3EE),
-                                          foregroundColor: Colors.black,
-                                        ),
-                                        onPressed: () async {
-                                          if (geminiWizardStep == 0) {
-                                            final ok = await launchUrl(
-                                              Uri.parse('https://aistudio.google.com/api-keys'),
-                                              mode: LaunchMode.externalApplication,
-                                            );
-                                            if (ok && ctx.mounted) {
-                                              setModal(() => geminiWizardStep = 1);
-                                            } else {
-                                              showSheetMsg('بازکردن Google AI Studio ناموفق بود؛ لینک را در مرورگر باز کنید.', error: true);
-                                            }
-                                          } else if (geminiWizardStep == 1) {
-                                            setModal(() => geminiWizardStep = 2);
-                                          } else {
-                                            setModal(() => geminiKeyFieldVisible = true);
-                                            showSheetMsg('کادر ورود کلید فعال شد؛ کمی پایین‌تر بروید و «ذخیره و تست» را بزنید.');
-                                          }
-                                        },
-                                        icon: Icon(geminiWizardStep == 0 ? Icons.open_in_new : Icons.arrow_forward),
-                                        label: Text(geminiWizardStep == 0
-                                            ? 'باز کردن Google AI Studio'
-                                            : geminiWizardStep == 1
-                                                ? 'کلید را ساختم و کپی کردم'
-                                                : 'راهنمای واردکردن کلید'),
-                                      ),
-                                    ),
-                                    if (geminiWizardStep > 0)
-                                      Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: TextButton(
-                                          onPressed: () => setModal(() => geminiWizardStep = 0),
-                                          child: const Text('شروع دوباره راهنما', style: TextStyle(color: Colors.white54, fontSize: 11)),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
+                              // ── پیشنهاد اتصال (موتور داخلی) ──
                               Container(
                                 padding: const EdgeInsets.all(16),
                                 decoration: BoxDecoration(
@@ -13375,7 +13531,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                     Row(
                                       children: [
                                         const Text('پیشنهاد اتصال',
-                                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+                                            style: TextStyle(
+                                                color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
                                         const Spacer(),
                                         if (loading)
                                           const SizedBox(
@@ -13479,6 +13636,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                                 }
                                               } catch (_) {}
                                               final s2 = await _computeJetAiSuggestion();
+                                              _aiLastSuggestion = Map<String, dynamic>.from(s2);
+                                              _aiLastSuggestAtMs = DateTime.now().millisecondsSinceEpoch;
                                               setModal(() {
                                                 suggestion = {...s2, '__started': true};
                                                 loading = false;
@@ -13487,40 +13646,21 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                       child: const Text('تحلیل دوباره',
                                           style: TextStyle(color: Color(0xFF22D3EE))),
                                     ),
-                                    TextButton(
-                                      onPressed: loading
-                                          ? null
-                                          : () async {
-                                              setModal(() => loading = true);
-                                              final r = await _aiMicroSpeedProbe();
-                                              final s2 = await _computeJetAiSuggestion();
-                                              setModal(() {
-                                                suggestion = {...s2, '__started': true};
-                                                loading = false;
-                                              });
-                                              if (r == null || r['ok'] != true) {
-                                                showSheetMsg('${r?['msg'] ?? 'تست سرعت انجام نشد'}', error: true);
-                                              } else {
-                                                final left = r['remaining'];
-                                                showSheetMsg(
-                                                  'سرعت تقریبی: ${(r['mbps'] as num).toStringAsFixed(2)} مگابایت بر ثانیه'
-                                                  '${left is int ? ' (امروز $left بار دیگر می‌توانید تست کنید)' : ''}'
-                                                  ' — فقط تخمینی است.',
-                                                );
-                                              }
-                                            },
-                                      child: const Text('سنجش سرعت کوتاه (اختیاری)',
-                                          style: TextStyle(color: Color(0xFFA78BFA))),
-                                    ),
                                   ],
                                 ),
                               ),
+                              const SizedBox(height: 14),
+                              Text(
+                                'رویدادهای محلی: ${suggestion['logCount'] ?? logPreview.length}',
+                                style: const TextStyle(color: Colors.white38, fontSize: 11.5),
+                              ),
                               const SizedBox(height: 18),
+                              // ── Gemini یکپارچه (کلیدها + دستیار) ──
                               Container(
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
                                   borderRadius: BorderRadius.circular(18),
-                                  border: Border.all(color: const Color(0xFF22D3EE).withOpacity(0.28)),
+                                  border: Border.all(color: const Color(0xFF22D3EE).withOpacity(0.3)),
                                   color: Colors.white.withOpacity(0.03),
                                 ),
                                 child: Column(
@@ -13532,172 +13672,270 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                         SizedBox(width: 8),
                                         Expanded(
                                           child: Text(
-                                            'دستیار Gemini (کلید شخصی شما)',
+                                            'Gemini · مدیریت کلید و دستیار',
                                             style: TextStyle(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.w800,
-                                              fontSize: 14,
-                                            ),
+                                                color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14),
                                           ),
                                         ),
                                       ],
                                     ),
                                     const SizedBox(height: 6),
-                                    Text(
-                                      geminiStatusLabel(),
-                                      style: TextStyle(
-                                        color: geminiStatus == 'ready'
-                                            ? const Color(0xFF34D399)
-                                            : geminiStatus == 'quota' || geminiStatus == 'invalid'
-                                                ? const Color(0xFFFBBF24)
-                                                : Colors.white54,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
                                     const Text(
-                                      'کلید فقط روی همین گوشی در حافظه امن ذخیره می‌شود و به سرور JET یا تلگرام ارسال نمی‌شود. '
-                                      'موتور داخلی بدون Gemini هم کار می‌کند.',
+                                      'چند کلید شخصی روی همین گوشی. کلید به سرور JET ارسال نمی‌شود. موتور داخلی بدون Gemini هم کار می‌کند.',
                                       style: TextStyle(color: Colors.white38, fontSize: 11.5, height: 1.35),
                                     ),
                                     const SizedBox(height: 10),
-                                    if (geminiKeyFieldVisible || !geminiHasKey) ...[
+                                    if (profiles.isEmpty && !showAddKey)
+                                      TextButton.icon(
+                                        onPressed: () => setModal(() => showAddKey = true),
+                                        icon: const Icon(Icons.add, color: Color(0xFF22D3EE)),
+                                        label: const Text('افزودن کلید Gemini',
+                                            style: TextStyle(color: Color(0xFF22D3EE))),
+                                      ),
+                                    ...profiles.map((pr) {
+                                      final id = '${pr['id']}';
+                                      final isActive = id == activeId;
+                                      final st = '${pr['status'] ?? ''}';
+                                      final okN = (pr['modelsOk'] is List) ? (pr['modelsOk'] as List).length : 0;
+                                      final listedN =
+                                          (pr['modelsListed'] is List) ? (pr['modelsListed'] as List).length : 0;
+                                      final am = '${pr['activeModel'] ?? '—'}';
+                                      return Container(
+                                        margin: const EdgeInsets.only(bottom: 8),
+                                        padding: const EdgeInsets.all(10),
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(12),
+                                          border: Border.all(
+                                            color: isActive
+                                                ? const Color(0xFF22D3EE).withOpacity(0.55)
+                                                : Colors.white12,
+                                          ),
+                                          color: isActive
+                                              ? const Color(0xFF22D3EE).withOpacity(0.08)
+                                              : Colors.white.withOpacity(0.02),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    '${pr['name'] ?? 'کلید'}',
+                                                    style: const TextStyle(
+                                                        color: Colors.white, fontWeight: FontWeight.w700),
+                                                  ),
+                                                ),
+                                                Text(
+                                                  isActive ? 'فعال' : st,
+                                                  style: TextStyle(
+                                                    color: isActive
+                                                        ? const Color(0xFF34D399)
+                                                        : Colors.white38,
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              'مدل فعال: $am · موفق: $okN · list: $listedN',
+                                              style: const TextStyle(color: Colors.white54, fontSize: 11),
+                                            ),
+                                            if (pr['lastError'] != null && '${pr['lastError']}'.isNotEmpty)
+                                              Text(
+                                                '${pr['lastError']}',
+                                                style: const TextStyle(color: Color(0xFFFBBF24), fontSize: 10.5),
+                                              ),
+                                            const SizedBox(height: 6),
+                                            Wrap(
+                                              spacing: 4,
+                                              runSpacing: 0,
+                                              children: [
+                                                if (!isActive)
+                                                  TextButton(
+                                                    onPressed: geminiBusy
+                                                        ? null
+                                                        : () async {
+                                                            geminiMeta['activeId'] = id;
+                                                            await _geminiSaveMeta(geminiMeta);
+                                                            setModal(() {});
+                                                            showSheetMsg('کلید «${pr['name']}» فعال شد');
+                                                          },
+                                                    child: const Text('فعال‌سازی',
+                                                        style: TextStyle(color: Color(0xFF22D3EE), fontSize: 12)),
+                                                  ),
+                                                TextButton(
+                                                  onPressed: geminiBusy
+                                                      ? null
+                                                      : () async {
+                                                          setModal(() => geminiBusy = true);
+                                                          final r = await _geminiRediscover(id);
+                                                          geminiMeta = await _geminiLoadMeta();
+                                                          setModal(() => geminiBusy = false);
+                                                          showSheetMsg('${r['msg']}', error: r['ok'] != true);
+                                                        },
+                                                  child: const Text('بررسی مدل‌ها',
+                                                      style: TextStyle(color: Color(0xFFA78BFA), fontSize: 12)),
+                                                ),
+                                                if (pr['modelsOk'] is List && (pr['modelsOk'] as List).isNotEmpty)
+                                                  TextButton(
+                                                    onPressed: () async {
+                                                      final models = (pr['modelsOk'] as List).map((e) => '$e').toList();
+                                                      await showModalBottomSheet<void>(
+                                                        context: ctx,
+                                                        backgroundColor: const Color(0xFF131B2E),
+                                                        builder: (c2) {
+                                                          return Directionality(
+                                                            textDirection: TextDirection.rtl,
+                                                            child: ListView(
+                                                              shrinkWrap: true,
+                                                              children: [
+                                                                const ListTile(
+                                                                  title: Text('انتخاب مدل',
+                                                                      style: TextStyle(color: Colors.white)),
+                                                                ),
+                                                                ...models.map((m) => ListTile(
+                                                                      title: Text(m,
+                                                                          style: const TextStyle(
+                                                                              color: Colors.white70, fontSize: 13)),
+                                                                      trailing: m == am
+                                                                          ? const Icon(Icons.check,
+                                                                              color: Color(0xFF34D399))
+                                                                          : null,
+                                                                      onTap: () async {
+                                                                        final keys = keyProfiles();
+                                                                        for (var i = 0; i < keys.length; i++) {
+                                                                          if ('${keys[i]['id']}' == id) {
+                                                                            keys[i]['activeModel'] = m;
+                                                                          }
+                                                                        }
+                                                                        geminiMeta['keys'] = keys;
+                                                                        await _geminiSaveMeta(geminiMeta);
+                                                                        if (c2.mounted) Navigator.pop(c2);
+                                                                        setModal(() {});
+                                                                      },
+                                                                    )),
+                                                              ],
+                                                            ),
+                                                          );
+                                                        },
+                                                      );
+                                                    },
+                                                    child: const Text('مدل',
+                                                        style: TextStyle(color: Colors.white54, fontSize: 12)),
+                                                  ),
+                                                TextButton(
+                                                  onPressed: geminiBusy
+                                                      ? null
+                                                      : () async {
+                                                          await _geminiDeleteKeyProfile(id);
+                                                          geminiMeta = await _geminiLoadMeta();
+                                                          setModal(() {});
+                                                          showSheetMsg('کلید حذف شد');
+                                                        },
+                                                  child: const Text('حذف',
+                                                      style: TextStyle(color: Colors.redAccent, fontSize: 12)),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    }),
+                                    if (showAddKey || profiles.isEmpty) ...[
                                       TextField(
-                                        controller: geminiCtrl,
-                                        obscureText: true,
+                                        controller: geminiNameCtrl,
                                         style: const TextStyle(color: Colors.white, fontSize: 13),
                                         decoration: InputDecoration(
-                                          hintText: 'کلید API از Google AI Studio',
-                                          hintStyle: const TextStyle(color: Colors.white30, fontSize: 12),
+                                          labelText: 'نام نمایشی',
+                                          labelStyle: const TextStyle(color: Colors.white38),
                                           filled: true,
                                           fillColor: Colors.black26,
-                                          border: OutlineInputBorder(
-                                            borderRadius: BorderRadius.circular(12),
-                                            borderSide: BorderSide(color: Colors.white12),
-                                          ),
-                                          enabledBorder: OutlineInputBorder(
-                                            borderRadius: BorderRadius.circular(12),
-                                            borderSide: const BorderSide(color: Colors.white12),
-                                          ),
+                                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                                         ),
                                       ),
                                       const SizedBox(height: 8),
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: ElevatedButton(
-                                              style: ElevatedButton.styleFrom(
-                                                backgroundColor: const Color(0xFF22D3EE),
-                                                foregroundColor: Colors.black,
-                                              ),
-                                              onPressed: geminiBusy
-                                                  ? null
-                                                  : () async {
-                                                      final k = geminiCtrl.text.trim();
-                                                      _geminiApiLog('test_button_pressed', action: 'wizard_test');
-                                                      if (k.isEmpty) {
-                                                        _geminiApiLog('local_validation_failed', action: 'wizard_test', message: 'reason=no_key');
-                                                        await _flushGeminiApiLogs();
-                                                        showSheetMsg('کلید را وارد کنید', error: true);
-                                                        return;
-                                                      }
-                                                      setModal(() {
-                                                        geminiBusy = true;
-                                                        geminiStatus = 'checking';
-                                                      });
-                                                      try {
-                                                        final r = await _geminiValidateKey(k);
-                                                        if (!ctx.mounted) return;
-                                                        if (r['ok'] == true) {
-                                                          await _geminiSaveKey(k);
-                                                          geminiCtrl.clear();
-                                                          setModal(() {
-                                                            geminiHasKey = true;
-                                                            geminiStatus = 'ready';
-                                                            geminiBusy = false;
-                                                            geminiKeyFieldVisible = false;
-                                                            geminiReply = '${r['text'] ?? 'کلید تأیید شد.'}';
-                                                          });
-                                                          showSheetMsg('کلید ذخیره و تأیید شد.');
-                                                        } else {
-                                                          final code = '${r['code'] ?? ''}';
-                                                          setModal(() {
-                                                            geminiBusy = false;
-                                                            geminiStatus = code == 'quota'
-                                                                ? 'quota'
-                                                                : (code == 'invalid' ? 'invalid' : 'error');
-                                                          });
-                                                          showSheetMsg('${r['msg'] ?? 'تأیید ناموفق'}', error: true);
-                                                        }
-                                                      } catch (e) {
-                                                        _geminiApiLog('ui_test_exception', action: 'wizard_test', exceptionType: e.runtimeType.toString());
-                                                        if (!ctx.mounted) return;
-                                                        setModal(() {
-                                                          geminiBusy = false;
-                                                          geminiStatus = 'error';
-                                                        });
-                                                        showSheetMsg('بررسی کلید کامل نشد؛ دوباره تلاش کنید.', error: true);
-                                                      }
-                                                    },
-                                              child: Text(geminiBusy ? '…' : 'ذخیره و تست'),
-                                            ),
-                                          ),
-                                          if (geminiHasKey) ...[
-                                            const SizedBox(width: 8),
-                                            TextButton(
-                                              onPressed: geminiBusy
-                                                  ? null
-                                                  : () {
-                                                      setModal(() => geminiKeyFieldVisible = false);
-                                                    },
-                                              child: const Text('انصراف', style: TextStyle(color: Colors.white54)),
-                                            ),
-                                          ],
-                                        ],
+                                      TextField(
+                                        controller: geminiKeyCtrl,
+                                        obscureText: true,
+                                        style: const TextStyle(color: Colors.white, fontSize: 13),
+                                        decoration: InputDecoration(
+                                          labelText: 'کلید API از Google AI Studio',
+                                          labelStyle: const TextStyle(color: Colors.white38),
+                                          filled: true,
+                                          fillColor: Colors.black26,
+                                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                        ),
                                       ),
-                                    ] else ...[
-                                      Row(
-                                        children: [
-                                          TextButton(
-                                            onPressed: () {
-                                              setModal(() => geminiKeyFieldVisible = true);
-                                            },
-                                            child: const Text('تغییر کلید', style: TextStyle(color: Color(0xFF22D3EE))),
-                                          ),
-                                          TextButton(
-                                            onPressed: geminiBusy
-                                                ? null
-                                                : () async {
-                                                    await _geminiDeleteKey();
-                                                    if (!ctx.mounted) return;
-                                                    setModal(() {
-                                                      geminiHasKey = false;
-                                                      geminiStatus = 'none';
-                                                      geminiReply = '';
-                                                      geminiKeyFieldVisible = true;
-                                                    });
-                                                    showSheetMsg('کلید Gemini از این دستگاه حذف شد.');
-                                                  },
-                                            child: const Text('حذف کلید', style: TextStyle(color: Colors.redAccent)),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                    if (geminiHasKey) ...[
                                       const SizedBox(height: 8),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        child: ElevatedButton(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: const Color(0xFF22D3EE),
+                                            foregroundColor: Colors.black,
+                                          ),
+                                          onPressed: geminiBusy
+                                              ? null
+                                              : () async {
+                                                  setModal(() => geminiBusy = true);
+                                                  final r = await _geminiAddAndDiscover(
+                                                    apiKey: geminiKeyCtrl.text,
+                                                    displayName: geminiNameCtrl.text,
+                                                  );
+                                                  geminiMeta = await _geminiLoadMeta();
+                                                  setModal(() {
+                                                    geminiBusy = false;
+                                                    if (r['ok'] == true) {
+                                                      showAddKey = false;
+                                                      geminiKeyCtrl.clear();
+                                                    }
+                                                  });
+                                                  showSheetMsg('${r['msg']}', error: r['ok'] != true);
+                                                },
+                                          child: Text(geminiBusy ? 'در حال شناسایی مدل‌ها…' : 'ذخیره و شناسایی مدل‌ها'),
+                                        ),
+                                      ),
+                                      if (profiles.isNotEmpty)
+                                        TextButton(
+                                          onPressed: () => setModal(() => showAddKey = false),
+                                          child: const Text('انصراف', style: TextStyle(color: Colors.white54)),
+                                        ),
+                                    ] else
+                                      TextButton.icon(
+                                        onPressed: () => setModal(() => showAddKey = true),
+                                        icon: const Icon(Icons.add, size: 18, color: Color(0xFF22D3EE)),
+                                        label: const Text('کلید دیگر', style: TextStyle(color: Color(0xFF22D3EE))),
+                                      ),
+                                    SwitchListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      activeColor: const Color(0xFF22D3EE),
+                                      title: const Text('تعویض خودکار کلید هنگام خطا',
+                                          style: TextStyle(color: Colors.white70, fontSize: 12.5)),
+                                      subtitle: const Text('پیش‌فرض خاموش — ممکن است سهمیه کلید دیگر مصرف شود',
+                                          style: TextStyle(color: Colors.white30, fontSize: 10.5)),
+                                      value: geminiMeta['autoFailover'] == true,
+                                      onChanged: (v) async {
+                                        geminiMeta['autoFailover'] = v;
+                                        await _geminiSaveMeta(geminiMeta);
+                                        setModal(() {});
+                                      },
+                                    ),
+                                    if (profiles.isNotEmpty) ...[
+                                      const SizedBox(height: 6),
                                       TextField(
                                         controller: geminiAskCtrl,
                                         minLines: 2,
                                         maxLines: 4,
                                         style: const TextStyle(color: Colors.white, fontSize: 13),
                                         decoration: InputDecoration(
-                                          hintText: 'سؤال درباره اپ، اتصال یا پیشنهاد داخلی…',
+                                          hintText: 'سؤال از دستیار Gemini…',
                                           hintStyle: const TextStyle(color: Colors.white30, fontSize: 12),
                                           filled: true,
                                           fillColor: Colors.black26,
-                                          border: OutlineInputBorder(
-                                            borderRadius: BorderRadius.circular(12),
-                                          ),
+                                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                                         ),
                                       ),
                                       const SizedBox(height: 8),
@@ -13712,39 +13950,46 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                               ? null
                                               : () async {
                                                   final q = geminiAskCtrl.text.trim();
-                                                   _geminiApiLog('chat_button_pressed', action: 'chat');
                                                   if (q.isEmpty) {
                                                     showSheetMsg('سؤالتان را بنویسید', error: true);
                                                     return;
                                                   }
                                                   setModal(() => geminiBusy = true);
                                                   final key = await _geminiLoadKey();
-                                                  if (key == null || key.isEmpty) {
-                                                     _geminiApiLog('local_validation_failed', action: 'chat', message: 'reason=no_saved_key');
-                                                    setModal(() {
-                                                      geminiBusy = false;
-                                                      geminiHasKey = false;
-                                                      geminiStatus = 'none';
-                                                    });
-                                                    showSheetMsg('کلید موجود نیست', error: true);
+                                                  if (key == null) {
+                                                    setModal(() => geminiBusy = false);
+                                                    showSheetMsg('کلید فعالی نیست', error: true);
                                                     return;
                                                   }
-                                                  final r = await _geminiGenerate(
+                                                  var r = await _geminiGenerate(
                                                     apiKey: key,
                                                     userText: q,
                                                     suggestion: suggestion,
                                                   );
+                                                  // failover اختیاری
+                                                  if (r['ok'] != true && geminiMeta['autoFailover'] == true) {
+                                                    for (final pr in profiles) {
+                                                      final id = '${pr['id']}';
+                                                      if (id == activeId) continue;
+                                                      final k2 = await _geminiLoadKeyById(id);
+                                                      if (k2 == null) continue;
+                                                      geminiMeta['activeId'] = id;
+                                                      await _geminiSaveMeta(geminiMeta);
+                                                      r = await _geminiGenerate(
+                                                        apiKey: k2,
+                                                        userText: q,
+                                                        suggestion: suggestion,
+                                                      );
+                                                      if (r['ok'] == true) break;
+                                                    }
+                                                    geminiMeta = await _geminiLoadMeta();
+                                                  }
                                                   if (!ctx.mounted) return;
                                                   setModal(() {
                                                     geminiBusy = false;
                                                     if (r['ok'] == true) {
                                                       geminiReply = '${r['text']}';
-                                                      geminiStatus = 'ready';
                                                     } else {
-                                                      final code = '${r['code'] ?? ''}';
-                                                      geminiStatus = code == 'quota'
-                                                          ? 'quota'
-                                                          : (code == 'invalid' ? 'invalid' : 'error');
                                                       geminiReply = '';
                                                       showSheetMsg('${r['msg']}', error: true);
                                                     }
@@ -13773,7 +14018,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                                 final r = await _geminiGenerate(
                                                   apiKey: key,
                                                   userText:
-                                                      'پیشنهاد موتور داخلی را به زبان ساده برای کاربر توضیح بده و بگو چه زمانی بهتر است آن را اعمال کند. اعمال خودکار پیشنهاد نکن.',
+                                                      'پیشنهاد موتور داخلی را به زبان ساده توضیح بده. اعمال خودکار پیشنهاد نکن.',
                                                   suggestion: suggestion,
                                                 );
                                                 if (!ctx.mounted) return;
@@ -13781,16 +14026,13 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                                   geminiBusy = false;
                                                   if (r['ok'] == true) {
                                                     geminiReply = '${r['text']}';
-                                                    geminiStatus = 'ready';
                                                   } else {
                                                     showSheetMsg('${r['msg']}', error: true);
                                                   }
                                                 });
                                               },
-                                        child: const Text(
-                                          'توضیح پیشنهاد موتور داخلی',
-                                          style: TextStyle(color: Color(0xFFA78BFA), fontSize: 12.5),
-                                        ),
+                                        child: const Text('توضیح پیشنهاد موتور داخلی',
+                                            style: TextStyle(color: Color(0xFFA78BFA), fontSize: 12.5)),
                                       ),
                                     ],
                                     if (geminiReply.isNotEmpty) ...[
@@ -13803,67 +14045,14 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                           borderRadius: BorderRadius.circular(12),
                                           border: Border.all(color: Colors.white10),
                                         ),
-                                        child: Text(
-                                          geminiReply,
-                                          style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontSize: 13,
-                                            height: 1.4,
-                                          ),
-                                        ),
+                                        child: Text(geminiReply,
+                                            style: const TextStyle(
+                                                color: Colors.white70, fontSize: 13, height: 1.4)),
                                       ),
                                     ],
                                   ],
                                 ),
                               ),
-                              const SizedBox(height: 16),
-                              const Text('یادگیری روی دستگاه',
-                                  style: TextStyle(
-                                      color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14)),
-                              const SizedBox(height: 6),
-                              Text(
-                                'رویدادهای ذخیره‌شده: ${suggestion['logCount'] ?? logPreview.length}',
-                                style: const TextStyle(color: Colors.white54, fontSize: 12.5),
-                              ),
-                              const SizedBox(height: 10),
-                              ...logPreview.reversed.take(8).map((e) {
-                                final typ = '${e['type'] ?? ''}';
-                                final server = '${e['server'] ?? '—'}';
-                                final ts = '${e['t'] ?? ''}';
-                                return Container(
-                                  margin: const EdgeInsets.only(bottom: 6),
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.04),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: Colors.white10),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        typ.contains('ok')
-                                            ? Icons.check_circle_outline
-                                            : typ.contains('fail') || typ.contains('timeout')
-                                                ? Icons.error_outline
-                                                : Icons.history,
-                                        size: 16,
-                                        color: typ.contains('ok')
-                                            ? const Color(0xFF34D399)
-                                            : Colors.white38,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text('$typ · $server',
-                                            style: const TextStyle(color: Colors.white70, fontSize: 12),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis),
-                                      ),
-                                      Text(ts.length > 16 ? ts.substring(11, 16) : ts,
-                                          style: const TextStyle(color: Colors.white30, fontSize: 11)),
-                                    ],
-                                  ),
-                                );
-                              }),
                             ],
                           ),
                         ),
@@ -13878,7 +14067,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       );
     } finally {
       try {
-        geminiCtrl.dispose();
+        geminiKeyCtrl.dispose();
+      } catch (_) {}
+      try {
+        geminiNameCtrl.dispose();
       } catch (_) {}
       try {
         geminiAskCtrl.dispose();

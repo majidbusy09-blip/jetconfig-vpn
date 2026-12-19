@@ -28,8 +28,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.17';
-const int appVersionCode = 317;
+const String appVersion = 'v2.6.33';
+const int appVersionCode = 333;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -681,6 +681,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   bool _userWantsConnected = false;
   /// لاگ اتصال داخل‌اپ (موقتی برای دیباگ؛ بعداً مخفی می‌شود)
   final List<String> _connLogs = <String>[];
+  /// رویدادهای تشخیصی Gemini؛ بدون کلید یا متن سؤال
+  final List<String> _geminiApiLogs = <String>[];
+  Future<void> _geminiDiagReady = Future<void>.value();
+  Future<void> _geminiDiagWriteQueue = Future<void>.value();
   /// تا این زمان بعد از resume، health با d=-1 بازیابی نکند
   int _resumeGraceUntilMs = 0;
   /// هنگام background/back — dropهای لحظه‌ای status را جدی نگیر
@@ -745,6 +749,15 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   bool _guestLocalSession = false;
   /// باز/بسته بودن فهرست سرورهای حساب در تب کانفیگ من
   bool _jetServersExpanded = false;
+  bool _jetAiSheetOpen = false;
+  int? _aiSessionOkAtMs;
+  int? _aiLastSuggestAtMs;
+  Map<String, dynamic>? _aiLastSuggestion;
+  int? _aiRecoveryStartedMs;
+  String? _aiRecoveryReason;
+  /// پیام داخل شیت ه.م (جلوی sheet؛ نه پشت آن)
+  String? _jetAiBannerMsg;
+  bool _jetAiBannerError = false;
   static const FlutterSecureStorage _secureStore = FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
@@ -755,6 +768,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _geminiDiagReady = _restoreGeminiApiLogs();
     _restorePendingPayToken();
 
     _initCore();
@@ -780,6 +794,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       if (!mounted) return;
       await _cleanupInstalledUpdateIfNeeded();
       if (mounted) _checkAppUpdate(silent: true);
+      // حضور کلاینت — fire-and-forget
+      if (mounted) unawaited(_reportClientPresence());
     });
   }
 
@@ -1539,6 +1555,53 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
 
+  static const String _kGeminiDiagPrefsKey = 'jet_gemini_api_diag_v1';
+
+  Future<void> _restoreGeminiApiLogs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kGeminiDiagPrefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = json.decode(raw);
+      if (decoded is! List) return;
+      final saved = decoded.whereType<String>();
+      final merged = <String>{..._geminiApiLogs, ...saved}.take(50).toList();
+      _geminiApiLogs
+        ..clear()
+        ..addAll(merged);
+    } catch (_) {}
+  }
+
+  Future<void> _flushGeminiApiLogs() async {
+    try {
+      await _geminiDiagReady;
+      await _geminiDiagWriteQueue;
+    } catch (_) {}
+  }
+
+  void _geminiApiLog(String event, {String action = 'chat', int? httpStatus, String? apiStatus, String? message, String? exceptionType}) {
+    final now = DateTime.now();
+    var safe = (message ?? '').replaceAll(RegExp(r'[\r\n]+'), ' ').trim();
+    safe = safe.replaceAll(RegExp(r'AIza[0-9A-Za-z_-]{20,}'), '[REDACTED_KEY]')
+        .replaceAll(RegExp(r'(key\s*[=:]\s*)[^&\s,;]+', caseSensitive: false), r'$1[REDACTED]')
+        .replaceAll(RegExp(r'(authorization\s*[:=]\s*bearer\s+)[^\s,;]+', caseSensitive: false), r'$1[REDACTED]')
+        .replaceAll(RegExp(r'https?://[^\s?]+\?[^\s]+'), '[REDACTED_URL]');
+    if (safe.length > 220) safe = '${safe.substring(0, 220)}…';
+    final line = '${now.toIso8601String()} | action=$action | event=$event | model=$_kGeminiModel | endpoint=generativelanguage.googleapis.com/v1beta/models/*:generateContent'
+        '${httpStatus == null ? '' : ' | HTTP=$httpStatus'}'
+        '${apiStatus == null || apiStatus.isEmpty ? '' : ' | status=$apiStatus'}'
+        '${exceptionType == null || exceptionType.isEmpty ? '' : ' | exception=$exceptionType'}'
+        '${safe.isEmpty ? '' : ' | message=$safe'}';
+    _geminiApiLogs.insert(0, line);
+    if (_geminiApiLogs.length > 50) _geminiApiLogs.removeRange(50, _geminiApiLogs.length);
+    _geminiDiagWriteQueue = _geminiDiagWriteQueue.then<void>((_) async {
+      await _geminiDiagReady;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kGeminiDiagPrefsKey, json.encode(_geminiApiLogs.take(50).toList()));
+    }).catchError((_) {});
+    debugPrint('GEMINI_DIAG $line');
+  }
+
   String _maskSupportUsername(String? username) {
     final value = (username ?? '').trim();
     if (value.isEmpty) return 'نامشخص';
@@ -1601,6 +1664,11 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     ];
   }
 
+  Future<String> _buildSupportDiagnosticReportAsync({int maxLogLines = 30}) async {
+    await _flushGeminiApiLogs();
+    return _buildSupportDiagnosticReport(maxLogLines: maxLogLines);
+  }
+
   String _buildSupportDiagnosticReport({int maxLogLines = 30}) {
     final selected = serverList.isNotEmpty
         ? serverList[selectedServerIndex.clamp(0, serverList.length - 1)]
@@ -1637,6 +1705,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       '--- رویدادهای اخیر اتصال ---',
       if (recentLogs.isEmpty) 'در این نشست رویداد اتصالی ثبت نشده است',
       ...recentLogs,
+      '--- گزارش تشخیصی Gemini (رویدادهای ذخیره‌شده روی دستگاه) ---',
+      if (_geminiApiLogs.isEmpty) 'هیچ رویداد Gemini در این دستگاه ثبت نشده است',
+      ..._geminiApiLogs.reversed,
     ].join('\n');
   }
 
@@ -1713,6 +1784,29 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   /// فقط قطع عمدی کاربر (دکمه / نوتیف) — intent را باطل می‌کند
   void _applyUserDisconnect({String reason = 'user'}) {
     _connLog('USER_DISCONNECT intent=false ($reason)');
+    try {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      // قطع ناشی از stop داخلی بازیابی را در آمار کاربر قاطی نکن
+      final recoveryOwned = _isRecovering || nowMs < _recoveryOwnsStopUntilMs;
+      final intentional = reason == 'toggle_button' ||
+          reason == 'user' ||
+          reason == 'ai_apply' ||
+          reason.startsWith('notification');
+      if (!recoveryOwned && intentional) {
+        final dur = (_aiSessionOkAtMs != null && nowMs > _aiSessionOkAtMs!)
+            ? (nowMs - _aiSessionOkAtMs!)
+            : null;
+        unawaited(_aiLogEvent('disconnect_user', extra: {
+          'reason': reason,
+          if (dur != null) 'session_ms': dur,
+          'hour': DateTime.now().hour,
+          'weekday': DateTime.now().weekday,
+        }));
+      }
+      if (!recoveryOwned) {
+        _aiSessionOkAtMs = null;
+      }
+    } catch (_) {}
     _userWantsConnected = false;
     // ignore: unawaited_futures
     _persistWantConnected(false);
@@ -1862,6 +1956,11 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       if (mounted) {
         setState(() {
           _connectionVerified = true;
+          _aiSessionOkAtMs = DateTime.now().millisecondsSinceEpoch;
+          unawaited(_aiLogEvent('connect_ok', extra: {
+            'hour': DateTime.now().hour,
+            'weekday': DateTime.now().weekday,
+          }));
           isConnecting = false;
           _uiForceDisconnected = false;
           activePing = delay;
@@ -3646,6 +3745,48 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     return id;
   }
 
+  /// گزارش حضور اپ برای مانیتورینگ نسخه (غیرمسدود؛ بدون اثر روی VPN)
+  /// حداکثر هر ۱۲ ساعت؛ با تغییر version_code فوری.
+  /// گزارش حضور/نسخه — بدون رمز عبور. لینک حساب فقط از مسیر ورود (status) سمت سرور.
+  Future<void> _reportClientPresence({bool force = false}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lastMs = prefs.getInt('client_ping_last_ms') ?? 0;
+      final lastCode = prefs.getInt('client_ping_last_code') ?? 0;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      const twelveH = 12 * 60 * 60 * 1000;
+      final versionChanged = lastCode != appVersionCode;
+      // force فقط وقتی نسخه عوض شده معنا دارد؛ در غیر این صورت سقف ۱۲ ساعت
+      if (!versionChanged && lastMs > 0 && (nowMs - lastMs) < twelveH) {
+        return;
+      }
+      final installId = await _getOrCreateDeviceId();
+      final body = <String, String>{
+        'action': 'client_ping',
+        'install_id': installId,
+        'device_id': installId,
+        'app_version': appVersion,
+        'version_code': '$appVersionCode',
+        'channel': apkChannel,
+        'os_name': Platform.operatingSystem,
+        'os_version': Platform.operatingSystemVersion,
+      };
+      final res = await http
+          .post(
+            Uri.parse('https://majid6064.ir/api.php'),
+            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+            body: body,
+          )
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        await prefs.setInt('client_ping_last_ms', nowMs);
+        await prefs.setInt('client_ping_last_code', appVersionCode);
+      }
+    } catch (_) {
+      // عمداً سکوت — مانیتورینگ نباید تجربه کاربر را خراب کند
+    }
+  }
+
   Future<void> _loadTickets() async {
     if (mounted) setState(() => _ticketsLoading = true);
     try {
@@ -3990,6 +4131,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                 statusErr = false;
                               });
                               try {
+                                final diagnostic = includeDiagnostics
+                                    ? await _buildSupportDiagnosticReportAsync(maxLogLines: 25)
+                                    : null;
                                 final deviceId = await _getOrCreateDeviceId();
                                 final uri = Uri.parse('https://majid6064.ir/api.php');
                                 final res = await http
@@ -4001,7 +4145,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                         'device_id': deviceId,
                                         'subject': s,
                                         'body': includeDiagnostics
-                                            ? '$b\n\n${_buildSupportDiagnosticReport(maxLogLines: 25)}'
+                                            ? '$b\n\n$diagnostic'
                                             : b,
                                         if ((_userController.text.trim().isNotEmpty
                                                 ? _userController.text.trim()
@@ -5502,8 +5646,23 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
   }
 
   Future<void> _createInvoiceAndPay(String planKey, {String actionType = 'new'}) async {
-    if (_activeConfigSource == 'local_config') {
-      _showToast('پرداخت در حالت کانفیگ شخصی غیرفعال است', isError: true);
+    // مهمان / بدون حساب / کانفیگ شخصی: ورود یا ثبت‌نام (یک شرط واحد)
+    if (savedUser == null ||
+        savedPass == null ||
+        _guestLocalSession ||
+        _activeConfigSource == 'local_config') {
+      if (_activeConfigSource == 'local_config' &&
+          savedUser != null &&
+          savedPass != null &&
+          !_guestLocalSession) {
+        _showToast('برای خرید، اول به سرورهای حساب jetvpn برگردید', isError: true);
+        return;
+      }
+      await _promptAccountGate(
+        message: actionType == 'renew'
+            ? 'برای تمدید وارد حساب jetvpn شوید یا ثبت‌نام کنید.'
+            : 'برای خرید این پلن وارد حساب jetvpn شوید یا ثبت‌نام کنید.',
+      );
       return;
     }
     final u = savedUser;
@@ -5625,9 +5784,23 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       });
     }
     try {
-      final uri = Uri.parse(
-        'https://majid6064.ir/api.php?username=${Uri.encodeComponent(username)}&password=${Uri.encodeComponent(password)}',
-      );
+      String installId = '';
+      try {
+        installId = await _getOrCreateDeviceId();
+      } catch (_) {}
+      final qp = <String, String>{
+        'username': username,
+        'password': password,
+        'app_version': appVersion,
+        'version_code': '$appVersionCode',
+        'channel': apkChannel,
+        'os_name': Platform.operatingSystem,
+        'os_version': Platform.operatingSystemVersion,
+      };
+      if (installId.length >= 8) {
+        qp['install_id'] = installId;
+      }
+      final uri = Uri.parse('https://majid6064.ir/api.php').replace(queryParameters: qp);
       final res = await http.get(uri).timeout(const Duration(seconds: 12));
       if (res.statusCode == 200) {
         final data = json.decode(res.body);
@@ -5712,6 +5885,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
           // مرکز اعلان‌ها (بدون اثر روی VPN)
           unawaited(_fetchAppNotifications(silent: true));
+          unawaited(_reportClientPresence());
 
           if (parsed.isNotEmpty) {
             // پینگ: دستی، یا اگر کاربر در تنظیمات روشن کرده باشد
@@ -5928,6 +6102,20 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     } finally {
       // حتی در صورت خطا، دکمه تست مجدد دوباره فعال شود.
       if (mounted) setState(() => isPingingAll = false);
+      try {
+        final tops = <Map<String, dynamic>>[];
+        for (var i = 0; i < serverList.length && tops.length < 5; i++) {
+          final s = serverList[i];
+          if (s.ping > 0) {
+            tops.add({'name': s.name, 'ping': s.ping});
+          }
+        }
+        tops.sort((a, b) => (a['ping'] as int).compareTo(b['ping'] as int));
+        unawaited(_aiLogEvent('ping_sample', extra: {
+          'tops': tops.take(3).toList(),
+          'count': serverList.length,
+        }));
+      } catch (_) {}
     }
   }
 
@@ -6203,6 +6391,13 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     debugPrint('scheduleSmartRecovery: $reason');
     _lastRecoveryAt = now;
     _noteRecoveryAttempt();
+    _aiRecoveryStartedMs = DateTime.now().millisecondsSinceEpoch;
+    _aiRecoveryReason = reason;
+    unawaited(_aiLogEvent('link_drop', extra: {
+      'reason': reason,
+      'hour': DateTime.now().hour,
+      'weekday': DateTime.now().weekday,
+    }));
     Future.microtask(() => _runSmartRecovery(reason));
   }
 
@@ -6321,6 +6516,20 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           activePing = -1;
         });
       }
+      try {
+        final started = _aiRecoveryStartedMs;
+        final ms = (started != null)
+            ? (DateTime.now().millisecondsSinceEpoch - started)
+            : null;
+        unawaited(_aiLogEvent('recovery_fail', extra: {
+          'reason': _aiRecoveryReason ?? '',
+          if (ms != null) 'down_ms': ms,
+          'hour': DateTime.now().hour,
+          'weekday': DateTime.now().weekday,
+        }));
+        _aiRecoveryStartedMs = null;
+        _aiRecoveryReason = null;
+      } catch (_) {}
       if (_userWantsConnected) {
         _startHealthWatch(slow: true);
         if (_canAttemptRecovery()) {
@@ -6355,6 +6564,20 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         if (mounted) {
           setState(() => _isRecovering = false);
         }
+        try {
+          final started = _aiRecoveryStartedMs;
+          final ms = (started != null)
+              ? (DateTime.now().millisecondsSinceEpoch - started)
+              : null;
+          unawaited(_aiLogEvent('recovery_ok', extra: {
+            'reason': _aiRecoveryReason ?? '',
+            if (ms != null) 'down_ms': ms,
+            'hour': DateTime.now().hour,
+            'weekday': DateTime.now().weekday,
+          }));
+          _aiRecoveryStartedMs = null;
+          _aiRecoveryReason = null;
+        } catch (_) {}
         // بازیابی موفق → پایش سلامت عادی دوباره روشن
         if (connectionModeSmart && _userWantsConnected) {
           _startHealthWatch(slow: false);
@@ -6636,6 +6859,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             });
             _userWantsConnected = false;
             _showToast('زمان اتصال تمام شد — سرور دیگری را امتحان کن');
+            unawaited(_aiLogEvent('connect_timeout'));
           }
         }
       });
@@ -6643,6 +6867,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       debugPrint('startV2Ray error: $e');
       if (!_userWantsConnected || myConnectGen != _connectGen) return;
       _showToast('خطا در اتصال — هسته یا کانفیگ');
+      unawaited(_aiLogEvent('connect_fail', extra: {'reason': 'core'}));
       try {
         await flutterV2ray.stopV2Ray();
       } catch (_) {}
@@ -8926,12 +9151,17 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       ('خرید کردم ولی در اپ نیست', 'چند ثانیه صبر کنید یا بروزرسانی اشتراک بزنید. اگر نیامد تیکت بگذارید و رسید را ضمیمه کنید.'),
       ('تفاوت مود هوشمند و دستی؟', 'هوشمند: انتخاب خودکار سرور. دستی: خودتان سرور و پینگ را می‌بینید و انتخاب می‌کنید.'),
       ('تونل هوشمند چیست؟', 'در تونل «هوشمند»، ترافیک برنامه‌های فیلترشده از VPN می‌رود و سرویس‌های داخلی/بانکی معمولاً مستقیم می‌مانند تا قطع نشوند. «کل گوشی» همه‌چیز را از تونل می‌فرستد و «انتخاب من» فقط برنامه‌هایی است که خودتان تیک زده‌اید.'),
+      ('کانفیگ شخصی چیست؟', 'اگر لینک یا متن کانفیگ از جای دیگری دارید، بدون ساخت حساب jetvpn می‌توانید از صفحه ورود گزینه «ورود با کانفیگ شخصی» را بزنید و در تب «کانفیگ من» آن را ذخیره کنید.'),
+      ('چطور کانفیگ شخصی اضافه کنم؟', 'تب کانفیگ من ← افزودن کانفیگ شخصی. می‌توانید متن/لینک را بچسبانید، QR اسکن کنید، از گالری بخوانید یا فایل txt انتخاب کنید. بعد «بررسی و ذخیره» و سپس «اعمال».'),
+      ('تفاوت حساب jetvpn و کانفیگ شخصی؟', 'حساب jetvpn: خرید و تمدید از فروشگاه، سرورهای اشتراک شما. کانفیگ شخصی: فقط روی همین گوشی، برای لینک‌هایی که خودتان دارید. حذف کانفیگ شخصی اشتراک خریداری‌شده را پاک نمی‌کند.'),
+      ('فروشگاه با کانفیگ شخصی', 'فروشگاه را می‌بینید؛ برای خرید یا تمدید باید وارد حساب jetvpn شوید یا ثبت‌نام کنید. اتصال با کانفیگ شخصی بدون حساب ممکن است.'),
     ];
     final guides = const [
       ('ورود و چند اشتراک', 'از بالا روی نام کاربری بزنید تا بین اشتراک‌ها جابه‌جا شوید یا اشتراک جدید اضافه کنید.'),
       ('خرید و تمدید', 'تب فروشگاه: تمدید سرویس فعلی یا خرید پلن جدید. پرداخت کارت‌به‌کارت با تأیید خودکار پیامک.'),
       ('تونل و برنامه‌ها', 'سه حالت: کل گوشی، هوشمند، انتخاب من. برای بانک و اپ‌های ایرانی معمولاً «هوشمند» مناسب‌تر است.'),
-      ('بروزرسانی سرورها', 'آیکون چرخش در نوار بالا، لیست سرور را از پنل تازه می‌کند.'),
+      ('بروزرسانی سرورها', 'آیکون چرخش بالا: اگر اشتراک jetvpn فعال باشد از سرور جت، اگر کانفیگ شخصی فعال باشد فقط همان لینک اشتراک شخصی را تازه می‌کند. در تب کانفیگ من هم کنار هر لینک اشتراک دکمه بروزرسانی هست.'),
+      ('کانفیگ من', 'اینجا اشتراک‌های حساب jetvpn و پروفایل‌های شخصی جدا نمایش داده می‌شوند. اعمال، کپی و بازگشت بین آن‌ها از همین تب است.'),
     ];
 
     Widget expandCard(String title, String body, {Color? color}) {
@@ -9582,6 +9812,210 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       return _serverModelsFromSubscriptionUrl(firstLine);
     }
     return _serverModelsFromShareRaw(raw);
+  }
+
+  /// بروزرسانی فقط یک پروفایل شخصی (لینک اشتراک HTTPS) — بدون تماس با API جت
+  Future<void> _refreshLocalConfigProfile(Map<String, dynamic> item, {bool silent = false}) async {
+    final id = '${item['id']}';
+    final name = '${item['name'] ?? 'پروفایل'}';
+    final type = '${item['type'] ?? ''}';
+    final rawProbe = await _readLocalRaw(id);
+    final isSub = type == 'subscription_url' ||
+        rawProbe.trim().toLowerCase().startsWith('https://');
+    if (!isSub) {
+      if (!silent) {
+        _showToast('این پروفایل لینک اشتراک نیست؛ بروزرسانی آنلاین ندارد', isError: false);
+      }
+      return;
+    }
+    if (!silent) {
+      _showToast('بروزرسانی «$name»…', isError: false);
+    }
+    if (mounted) {
+      setState(() {
+        isRefreshingServers = true;
+      });
+    }
+    try {
+      final servers = await _resolveLocalConfigServers(item);
+      if (servers.isEmpty) {
+        _showToast('بعد از بروزرسانی سروری پیدا نشد', isError: true);
+        return;
+      }
+      // اگر همین پروفایل الان فعال است، فقط لیست سرور شخصی را عوض کن — نه اشتراک جت
+      if (_activeConfigSource == 'local_config' && _activeLocalConfigId == id) {
+        if (!mounted) return;
+        setState(() {
+          serverList = servers;
+          if (selectedServerIndex >= servers.length) {
+            selectedServerIndex = 0;
+          }
+          if (userData != null && userData!['is_local_profile'] == true) {
+            userData = Map<String, dynamic>.from(userData!)
+              ..['servers_count'] = servers.length;
+          }
+        });
+        _showToast('«$name» بروزرسانی شد · ${servers.length} سرور');
+      } else {
+        _showToast('«$name» آماده است · ${servers.length} سرور — برای استفاده «اعمال» را بزنید');
+      }
+    } catch (e) {
+      debugPrint('refreshLocalConfig: $e');
+      _showToast('بروزرسانی کانفیگ شخصی ناموفق بود', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          isRefreshingServers = false;
+        });
+      }
+    }
+  }
+
+  Widget _buildSourceSwitchRow(JetUiTheme t) {
+    final hasJet = savedUser != null && savedPass != null && !_guestLocalSession;
+    final hasLocal = _localConfigs.isNotEmpty;
+    final showSwitch = hasJet && hasLocal;
+
+    if (!showSwitch) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            _activeConfigSource == 'local_config' ? Icons.folder_shared_rounded : Icons.verified_user_rounded,
+            size: 14,
+            color: _activeConfigSource == 'local_config' ? const Color(0xFFA78BFA) : t.accent,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            _activeConfigSource == 'local_config' ? 'منبع اتصال: کانفیگ شخصی' : 'منبع اتصال: حساب jetvpn',
+            style: TextStyle(
+              color: _activeConfigSource == 'local_config' ? const Color(0xFFC4B5FD) : t.accent,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      );
+    }
+
+    Widget chip(String label, bool selected, VoidCallback onTap, Color color) {
+      return Expanded(
+        child: InkWell(
+          onTap: selected ? null : onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            decoration: BoxDecoration(
+              color: selected ? color.withOpacity(0.18) : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: selected ? color.withOpacity(0.55) : Colors.white12),
+            ),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: selected ? color : Colors.white54,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        Text(
+          'منبع اتصال',
+          style: TextStyle(color: t.muted, fontSize: 10.5, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            chip(
+              'حساب jetvpn',
+              _activeConfigSource != 'local_config',
+              () => _switchToJetSource(),
+              t.accent,
+            ),
+            const SizedBox(width: 8),
+            chip(
+              'کانفیگ شخصی',
+              _activeConfigSource == 'local_config',
+              () => _switchToLastLocalSource(),
+              const Color(0xFFA78BFA),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _switchToJetSource() async {
+    if (savedUser == null || savedPass == null) {
+      await _promptAccountGate(message: 'برای منبع jetvpn وارد حساب شوید.');
+      return;
+    }
+    if (_activeConfigSource != 'local_config') return;
+    try {
+      await _activateProfile(savedUser!, savedPass!, fetch: true);
+      if (!mounted) return;
+      setState(() {
+        _activeConfigSource = 'jet_account';
+        _activeLocalConfigId = null;
+        _guestLocalSession = false;
+      });
+      await _persistLocalConfigsMeta();
+      _showToast('منبع: حساب jetvpn');
+    } catch (e) {
+      _showToast('بازگشت به jetvpn ناموفق بود', isError: true);
+    }
+  }
+
+  Future<void> _switchToLastLocalSource() async {
+    if (_localConfigs.isEmpty) {
+      _showToast('کانفیگ شخصی ذخیره نشده', isError: true);
+      return;
+    }
+    Map<String, dynamic>? item;
+    if (_activeLocalConfigId != null) {
+      for (final e in _localConfigs) {
+        if ('${e['id']}' == _activeLocalConfigId) {
+          item = e;
+          break;
+        }
+      }
+    }
+    item ??= _localConfigs.last;
+    await _applyLocalConfigProfile(item);
+  }
+
+  /// دکمه خانه: جت → API جت؛ کانفیگ شخصی فعال → فقط همان پروفایل محلی
+  Future<void> _onHomeRefreshTap() async {
+    if (isLoading || isRefreshingServers) return;
+    if (_activeConfigSource == 'local_config' &&
+        _activeLocalConfigId != null &&
+        _activeLocalConfigId!.isNotEmpty) {
+      Map<String, dynamic>? item;
+      for (final e in _localConfigs) {
+        if ('${e['id']}' == _activeLocalConfigId) {
+          item = e;
+          break;
+        }
+      }
+      if (item == null) {
+        _showToast('پروفایل شخصی فعال پیدا نشد', isError: true);
+        return;
+      }
+      await _refreshLocalConfigProfile(item);
+      return;
+    }
+    if (savedUser != null && savedPass != null && !_guestLocalSession) {
+      await _fetchUserData(savedUser!, savedPass!, isManualRefresh: true);
+      return;
+    }
+    _showToast('اشتراک فعالی برای بروزرسانی نیست', isError: false);
   }
 
   /// اعمال پروفایل شخصی روی serverList — بدون تغییر منطق startV2Ray
@@ -10307,6 +10741,14 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                               ),
                             ),
                           ),
+                          if (type == 'subscription_url')
+                            IconButton(
+                              tooltip: 'بروزرسانی این اشتراک شخصی',
+                              onPressed: (isLoading || isRefreshingServers)
+                                  ? null
+                                  : () => _refreshLocalConfigProfile(item),
+                              icon: Icon(Icons.sync_rounded, color: t.success, size: 20),
+                            ),
                           IconButton(
                             tooltip: 'کپی / اشتراک کانفیگ',
                             onPressed: () async {
@@ -10501,16 +10943,15 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     // Row در RTL: فرزند اول سمت راست صفحه است
     return Row(
       children: [
-        // راست: بروزرسانی اشتراک + اعلان + اشتراک‌ها
-        if (savedUser != null && savedPass != null)
+        // راست: بروزرسانی — جت یا فقط کانفیگ شخصی فعال (قاطی نمی‌شوند)
+        if ((savedUser != null && savedPass != null && !_guestLocalSession) ||
+            (_activeConfigSource == 'local_config' && _activeLocalConfigId != null))
           IconButton(
-            tooltip: 'بروزرسانی اشتراک',
+            tooltip: _activeConfigSource == 'local_config'
+                ? 'بروزرسانی کانفیگ شخصی فعال'
+                : 'بروزرسانی اشتراک jetvpn',
             visualDensity: VisualDensity.compact,
-            onPressed: (isLoading || isRefreshingServers)
-                ? null
-                : () {
-                    _fetchUserData(savedUser!, savedPass!, isManualRefresh: true);
-                  },
+            onPressed: (isLoading || isRefreshingServers) ? null : _onHomeRefreshTap,
             icon: (isLoading || isRefreshingServers)
                 ? SizedBox(
                     width: 18,
@@ -10603,7 +11044,13 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             ],
           ),
         ),
-        // چپ: همبرگری = تنظیمات
+        // چپ: هوش مصنوعی JET + همبرگر تنظیمات
+        IconButton(
+          tooltip: 'هوش مصنوعی JET',
+          visualDensity: VisualDensity.compact,
+          onPressed: _openJetAiSpace,
+          icon: Icon(Icons.auto_awesome_rounded, color: const Color(0xFFC4B5FD), size: 22),
+        ),
         IconButton(
           tooltip: 'منو / تنظیمات',
           visualDensity: VisualDensity.compact,
@@ -11657,7 +12104,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                       ),
                       TextButton(
                         onPressed: () async {
-                          final text = _buildSupportDiagnosticReport(maxLogLines: 50);
+                          final text = await _buildSupportDiagnosticReportAsync(maxLogLines: 50);
                           // کپی با Clipboard
                           try {
                             await Clipboard.setData(ClipboardData(text: text));
@@ -11751,6 +12198,1885 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         );
       },
     );
+  }
+
+  // ─── هوش داخلی JET + Gemini اختیاری (BYOK) — بدون تغییر هسته VPN ───
+  /// کلید قدیمی تک‌تایی (مهاجرت به ساختار چندکلیدی)
+  static const String _kGeminiLegacySecureKey = 'jet_gemini_api_key';
+  static const String _kGeminiMetaPrefsKey = 'jet_gemini_keys_meta_v1';
+  static const String _kGeminiSecurePrefix = 'jet_gemini_key_';
+  /// فقط به‌عنوان آخرین fallback اگر list/تست خالی بود
+  static const String _kGeminiModel = 'gemini-2.0-flash';
+  static const List<String> _kGeminiModelFallback = [
+    'gemini-2.0-flash',
+    'gemini-2.5-flash',
+    'gemini-1.5-flash',
+    'gemini-1.5-flash-latest',
+  ];
+  static const int _kGeminiMaxProbeModels = 6;
+  static const String _kAiLogKey = 'jet_ai_conn_log_v2';
+  static const int _kAiLogMax = 200;
+  static const String _kAiSpeedDayKey = 'jet_ai_speed_day';
+  static const String _kAiSpeedCountKey = 'jet_ai_speed_count';
+  /// سقف تست سرعت کوتاه در روز (هر تست ~۱۰۰–۳۰۰KB)
+  static const int _kAiSpeedMaxPerDay = 3;
+
+  Future<void> _aiLogEvent(String type, {Map<String, dynamic>? extra}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kAiLogKey) ?? prefs.getString('jet_ai_conn_log_v1');
+      List list = [];
+      if (raw != null && raw.isNotEmpty) {
+        try {
+          final d = json.decode(raw);
+          if (d is List) list = List.from(d);
+        } catch (_) {}
+      }
+      final now = DateTime.now();
+      final entry = <String, dynamic>{
+        't': now.toIso8601String(),
+        'ts': now.millisecondsSinceEpoch,
+        'type': type,
+        'src': _activeConfigSource,
+        'mode': connectionModeSmart ? 'smart' : 'manual',
+        'idx': selectedServerIndex,
+        'hour': now.hour,
+        'weekday': now.weekday,
+        if (serverList.isNotEmpty &&
+            selectedServerIndex >= 0 &&
+            selectedServerIndex < serverList.length)
+          'server': serverList[selectedServerIndex].name,
+        if (extra != null) ...extra,
+      };
+      list.add(entry);
+      while (list.length > _kAiLogMax) {
+        list.removeAt(0);
+      }
+      await prefs.setString(_kAiLogKey, json.encode(list));
+    } catch (_) {}
+  }
+
+  Future<List<Map<String, dynamic>>> _aiReadLog() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      var raw = prefs.getString(_kAiLogKey);
+      raw ??= prefs.getString('jet_ai_conn_log_v1');
+      if (raw == null || raw.isEmpty) return [];
+      final d = json.decode(raw);
+      if (d is! List) return [];
+      return d
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// فقط رویدادهای همان منبع فعال (jet_account / local_config)
+  Future<List<Map<String, dynamic>>> _aiReadLogForActiveSource() async {
+    final all = await _aiReadLog();
+    final src = _activeConfigSource;
+    return all.where((e) {
+      final s = '${e['src'] ?? ''}';
+      if (s.isEmpty) {
+        // رویدادهای قدیمی بدون src: فقط وقتی منبع فعلی جت است نادیده گرفته نشوند؟ امن‌تر: حذف از امتیاز
+        return false;
+      }
+      return s == src;
+    }).toList();
+  }
+
+  void _aiShowBanner(String msg, {bool error = false}) {
+    if (!mounted) return;
+    setState(() {
+      _jetAiBannerMsg = msg;
+      _jetAiBannerError = error;
+    });
+    Future.delayed(const Duration(seconds: 4), () {
+      if (!mounted) return;
+      if (_jetAiBannerMsg == msg) {
+        setState(() => _jetAiBannerMsg = null);
+      }
+    });
+  }
+
+  double _aiAgeWeight(Map<String, dynamic> e, DateTime now) {
+    try {
+      final ts = e['ts'];
+      int ms;
+      if (ts is int) {
+        ms = ts;
+      } else {
+        final t = DateTime.tryParse('${e['t'] ?? ''}');
+        if (t == null) return 0.35;
+        ms = t.millisecondsSinceEpoch;
+      }
+      final ageH = (now.millisecondsSinceEpoch - ms) / 3600000.0;
+      if (ageH <= 6) return 1.0;
+      if (ageH <= 24) return 0.85;
+      if (ageH <= 72) return 0.6;
+      if (ageH <= 168) return 0.4; // یک هفته
+      return 0.2;
+    } catch (_) {
+      return 0.3;
+    }
+  }
+
+  /// تست سرعت تقریبی — از امتیازدهی سرور حذف شده (عبور قطعی از تونل تضمین نیست)
+  Future<Map<String, dynamic>?> _aiMicroSpeedProbe() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final day = DateTime.now().toIso8601String().substring(0, 10);
+      final lastDay = prefs.getString(_kAiSpeedDayKey) ?? '';
+      var count = prefs.getInt(_kAiSpeedCountKey) ?? 0;
+      if (lastDay != day) {
+        count = 0;
+        await prefs.setString(_kAiSpeedDayKey, day);
+        await prefs.setInt(_kAiSpeedCountKey, 0);
+      }
+      if (count >= _kAiSpeedMaxPerDay) {
+        return {
+          'ok': false,
+          'msg': 'سقف تست سرعت امروز پر شده (حداکثر $_kAiSpeedMaxPerDay بار). فردا دوباره امتحان کنید.',
+        };
+      }
+      // شمارش هر تلاش (موفق یا ناموفق) تا سقف روزانه قابل مشاهده باشد
+      count++;
+      await prefs.setInt(_kAiSpeedCountKey, count);
+      await prefs.setString(_kAiSpeedDayKey, day);
+
+      if (!_isVpnConnected) {
+        return {
+          'ok': false,
+          'msg': 'برای سنجش تقریبی، اول VPN را وصل کنید. نتیجه به‌عنوان سرعت قطعی تونل ثبت نمی‌شود.',
+        };
+      }
+
+      final uri = Uri.parse('https://speed.cloudflare.com/__down?bytes=100000');
+      final sw = Stopwatch()..start();
+      final res = await http
+          .get(uri, headers: {'User-Agent': 'JET-VPN-AI/$appVersion'})
+          .timeout(const Duration(seconds: 12));
+      sw.stop();
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return {'ok': false, 'msg': 'پاسخ نامعتبر از سرور تست'};
+      }
+      final bytes = res.bodyBytes.length;
+      final sec = sw.elapsedMilliseconds / 1000.0;
+      if (sec <= 0) return {'ok': false, 'msg': 'زمان‌سنجی نامعتبر'};
+      final kbps = (bytes / 1024.0) / sec;
+      final mbps = kbps / 1024.0;
+      final serverName = (serverList.isNotEmpty &&
+              selectedServerIndex >= 0 &&
+              selectedServerIndex < serverList.length)
+          ? serverList[selectedServerIndex].name
+          : '';
+      await _aiLogEvent('speed_probe', extra: {
+        'kbps': double.parse(kbps.toStringAsFixed(1)),
+        'mbps': double.parse(mbps.toStringAsFixed(2)),
+        'bytes': bytes,
+        'ms': sw.elapsedMilliseconds,
+        'server': serverName,
+        'vpn': true,
+        'tunnel_guaranteed': false,
+        'note': 'approximate_only',
+      });
+      return {
+        'ok': true,
+        'kbps': kbps,
+        'mbps': mbps,
+        'ms': sw.elapsedMilliseconds,
+        'server': serverName,
+        'approx': true,
+        'remaining': _kAiSpeedMaxPerDay - count,
+      };
+    } catch (e) {
+      return {'ok': false, 'msg': 'تست سرعت انجام نشد (شبکه یا محدودیت سرور تست)'};
+    }
+  }
+
+  /// پیشنهاد اتصال — پینگ، jitter، نرخ موفقیت، قطعی، الگوی ساعت، تازگی داده
+  Future<Map<String, dynamic>> _computeJetAiSuggestion() async {
+    final log = await _aiReadLogForActiveSource();
+    final now = DateTime.now();
+    final hour = now.hour;
+    final weekday = now.weekday;
+
+    final successW = <String, double>{};
+    final failW = <String, double>{};
+    final disconnectW = <String, double>{};
+    final sessionMsSum = <String, double>{};
+    final sessionN = <String, int>{};
+    final hourOk = <String, double>{};
+    final hourFail = <String, double>{};
+    final dayOk = <String, double>{};
+    final dayFail = <String, double>{};
+    final pingSamples = <String, List<int>>{};
+
+    for (final e in log) {
+      final name = '${e['server'] ?? ''}';
+      final typ = '${e['type'] ?? ''}';
+      final w = _aiAgeWeight(e, now);
+      final eh = e['hour'];
+      final sameHour = eh is int && eh == hour;
+      final ed = e['weekday'];
+      final sameDay = ed is int && ed == weekday;
+
+      if (typ == 'ping_sample') {
+        final tops = e['tops'];
+        if (tops is List) {
+          for (final row in tops) {
+            if (row is Map) {
+              final n = '${row['name'] ?? ''}';
+              final ping = row['ping'];
+              if (n.isNotEmpty && ping is int && ping > 0) {
+                (pingSamples[n] ??= []).add(ping);
+              }
+            }
+          }
+        }
+        continue;
+      }
+
+      if (name.isEmpty) continue;
+
+      if (typ == 'connect_ok') {
+        successW[name] = (successW[name] ?? 0) + w;
+        if (sameHour) hourOk[name] = (hourOk[name] ?? 0) + w;
+        if (sameDay) dayOk[name] = (dayOk[name] ?? 0) + w;
+      } else if (typ == 'connect_fail' || typ == 'connect_timeout') {
+        failW[name] = (failW[name] ?? 0) + w;
+        if (sameHour) hourFail[name] = (hourFail[name] ?? 0) + w;
+        if (sameDay) dayFail[name] = (dayFail[name] ?? 0) + w;
+      } else if (typ == 'disconnect_user' || typ == 'disconnect') {
+        final sm = e['session_ms'];
+        if (sm is int && sm > 0) {
+          sessionMsSum[name] = (sessionMsSum[name] ?? 0) + sm * w;
+          sessionN[name] = (sessionN[name] ?? 0) + 1;
+        }
+      } else if (typ == 'link_drop') {
+        disconnectW[name] = (disconnectW[name] ?? 0) + w;
+      } else if (typ == 'recovery_fail') {
+        failW[name] = (failW[name] ?? 0) + w * 0.6;
+      } else if (typ == 'recovery_ok') {
+        successW[name] = (successW[name] ?? 0) + w * 0.35;
+      }
+      // speed_probe عمداً در امتیاز نیست
+    }
+
+    // پینگ لحظه‌ای فعلی را هم به نمونه‌ها اضافه کن
+    for (final s in serverList) {
+      if (s.ping > 0) {
+        (pingSamples[s.name] ??= []).add(s.ping);
+      }
+    }
+
+    // Jitter ≈ میانگین قدرمطلق اختلاف پینگ‌های متوالی (میلی‌ثانیه)
+    double jitterOf(List<int> samples) {
+      if (samples.length < 2) return 0;
+      var sum = 0.0;
+      for (var i = 1; i < samples.length; i++) {
+        sum += (samples[i] - samples[i - 1]).abs();
+      }
+      return sum / (samples.length - 1);
+    }
+
+    int bestIdx = -1;
+    double bestScore = -1e9;
+    final detail = <String, Map<String, dynamic>>{};
+
+    for (var i = 0; i < serverList.length; i++) {
+      final s = serverList[i];
+      final name = s.name;
+      double score = 0;
+      final samples = pingSamples[name] ?? <int>[];
+      final livePing = s.ping;
+
+      if (livePing > 0) {
+        score += (2000 - livePing.clamp(1, 2000)) / 18.0;
+        if (livePing <= 100) score += 20;
+        if (livePing <= 50) score += 12;
+      } else if (livePing == -2) {
+        score -= 220;
+      } else {
+        score -= 25;
+      }
+
+      if (samples.length >= 2) {
+        final j = jitterOf(samples); // ms
+        // نوسان بالای ~40ms جریمه؛ بالای ~120ms جریمه سنگین
+        final jPenalty = (j <= 25)
+            ? 0.0
+            : ((j - 25) / 4.0).clamp(0.0, 35.0);
+        score -= jPenalty;
+      }
+
+      final ok = successW[name] ?? 0;
+      final fail = failW[name] ?? 0;
+      final total = ok + fail;
+      if (total > 0) {
+        final rate = ok / total;
+        score += rate * 45;
+        score -= (1 - rate) * 30;
+      }
+      score += ok * 6;
+      score -= fail * 14;
+      score -= (disconnectW[name] ?? 0) * 3;
+
+      // جلسات پایدار طولانی‌تر = امتیاز
+      final sn = sessionN[name] ?? 0;
+      if (sn > 0) {
+        final avgMs = (sessionMsSum[name] ?? 0) / sn;
+        if (avgMs > 5 * 60000) score += 12;
+        if (avgMs > 20 * 60000) score += 10;
+        if (avgMs < 30000 && sn >= 2) score -= 8; // قطع سریع مکرر
+      }
+
+      // الگوی همین ساعت شبانه‌روز
+      final hOk = hourOk[name] ?? 0;
+      final hFail = hourFail[name] ?? 0;
+      if (hOk + hFail >= 1.5) {
+        score += (hOk - hFail) * 8;
+      }
+
+      // الگوی روز هفته (داده واقعی اتصال، نه فرض شلوغی)
+      final dOk = dayOk[name] ?? 0;
+      final dFail = dayFail[name] ?? 0;
+      if (dOk + dFail >= 1.5) {
+        score += (dOk - dFail) * 6;
+      }
+
+      if (i == selectedServerIndex && livePing > 0) score += 6;
+
+      detail[name] = {
+        'score': score,
+        'ok': ok,
+        'fail': fail,
+        'jitter': samples.length >= 2 ? jitterOf(samples) : 0,
+        'samples': samples.length,
+      };
+
+      // تساوی امتیاز: پینگ زنده بهتر، سپس نام پایدار (حالت تصادفی کمتر)
+      if (score > bestScore + 0.01) {
+        bestScore = score;
+        bestIdx = i;
+      } else if ((score - bestScore).abs() <= 0.01 && bestIdx >= 0) {
+        final curPing = s.ping > 0 ? s.ping : 99999;
+        final bestPing = serverList[bestIdx].ping > 0 ? serverList[bestIdx].ping : 99999;
+        if (curPing < bestPing) {
+          bestScore = score;
+          bestIdx = i;
+        }
+      }
+    }
+
+    if (bestIdx < 0 && serverList.isNotEmpty) {
+      bestIdx = selectedServerIndex.clamp(0, serverList.length - 1);
+    }
+
+    final reasons = <String>[];
+    // مود فقط توصیه است؛ اعمال پیشنهاد سرور را پین دستی می‌کند تا هوشمند عوضش نکند
+    String modeSuggest = 'manual';
+    String modeReason =
+        'با زدن «اعمال پیشنهاد»، همین سرور انتخاب می‌شود و روی حالت دستی می‌ماند تا خودکار عوض نشود.';
+
+    final recentFails = log.reversed.take(15).where((e) {
+      final typ = '${e['type']}';
+      return typ == 'connect_fail' || typ == 'connect_timeout';
+    }).length;
+    if (recentFails >= 3) {
+      modeReason =
+          'چند شکست اخیر دیده شد؛ بعد از اعمال سرور، در صورت تمایل مود هوشمند را از خانه روشن کنید.';
+    }
+
+    if (bestIdx >= 0 && bestIdx < serverList.length) {
+      final s = serverList[bestIdx];
+      final d = detail[s.name] ?? {};
+      if (s.ping > 0) reasons.add('پینگ فعلی حدود ${s.ping} ms است.');
+      final j = d['jitter'];
+      if (j is num && j >= 80) {
+        reasons.add('نوسان پینگ حدود ${j.round()} ms است (نسبتاً بالا).');
+      } else if (j is num && j >= 35 && (d['samples'] as int? ?? 0) >= 3) {
+        reasons.add('نوسان پینگ حدود ${j.round()} ms است (متوسط).');
+      } else if (j is num && j > 0 && (d['samples'] as int? ?? 0) >= 3) {
+        reasons.add('نوسان پینگ حدود ${j.round()} ms است (پایدار).');
+      }
+      final ok = d['ok'];
+      final fail = d['fail'];
+      if (ok is num && ok > 0) reasons.add('سابقه اتصال موفق وزن‌دار روی این دستگاه مثبت است.');
+      if (fail is num && fail > 0) reasons.add('شکست‌های قبلی برای این سرور در امتیاز لحاظ شده‌اند.');
+      final hOk = hourOk[s.name] ?? 0;
+      final hFail = hourFail[s.name] ?? 0;
+      if (hOk + hFail >= 1.5) {
+        if (hOk >= hFail) {
+          reasons.add('بر اساس سابقه شما در همین ساعت، این سرور پایدارتر بوده.');
+        } else {
+          reasons.add('در همین ساعت برای شما سابقه مشکل داشته؛ با احتیاط پیشنهاد شده.');
+        }
+      }
+      final dOk = dayOk[s.name] ?? 0;
+      final dFail = dayFail[s.name] ?? 0;
+      if (dOk + dFail >= 1.5) {
+        if (dOk >= dFail) {
+          reasons.add('در همین روز هفته، سابقه موفق‌تری روی دستگاه شما دارد.');
+        } else {
+          reasons.add('در این روز هفته قبلاً برای شما ضعیف‌تر بوده.');
+        }
+      }
+      if (_activeConfigSource == 'local_config') {
+        reasons.add('پیشنهاد فقط میان سرورهای کانفیگ شخصی فعال است.');
+      } else {
+        reasons.add('پیشنهاد فقط میان سرورهای اشتراک فعال jetvpn است.');
+      }
+    } else {
+      reasons.add('لیست سرور خالی است؛ اول اشتراک یا کانفیگ شخصی را اعمال/بروزرسانی کنید.');
+    }
+    reasons.add(modeReason);
+    // فرض کلی شلوغی ساعت حذف شد — فقط داده واقعی کاربر
+
+    // فقط شواهد اتصال واقعی — نه پینگ و نه تست سرعت
+    final connOkN = log.where((e) => '${e['type']}' == 'connect_ok').length;
+    final connFailN = log.where((e) {
+      final typ = '${e['type']}';
+      return typ == 'connect_fail' || typ == 'connect_timeout' || typ == 'recovery_fail';
+    }).length;
+    final connEvidence = connOkN + connFailN;
+
+    String confidence = 'low';
+    if (connEvidence >= 10 &&
+        connOkN >= 3 &&
+        bestIdx >= 0 &&
+        serverList.isNotEmpty &&
+        serverList[bestIdx].ping > 0) {
+      confidence = 'high';
+    } else if (connEvidence >= 3 &&
+        bestIdx >= 0 &&
+        serverList.isNotEmpty &&
+        serverList[bestIdx].ping > 0) {
+      confidence = 'medium';
+    } else if (bestIdx >= 0 && serverList.isNotEmpty && serverList[bestIdx].ping > 0) {
+      confidence = 'low';
+    }
+    if (confidence == 'low') {
+      reasons.insert(0, 'اطمینان کم: هنوز اتصال‌های واقعی کافی برای این منبع ثبت نشده.');
+    } else if (confidence == 'medium') {
+      reasons.insert(0, 'اطمینان متوسط: چند اتصال واقعی + پینگ فعلی.');
+    } else {
+      reasons.insert(0, 'اطمینان بالا: سابقه اتصال واقعی همین منبع کافی است.');
+    }
+    reasons.add(_activeConfigSource == 'local_config'
+        ? 'تحلیل فقط با سابقه کانفیگ شخصی فعال.'
+        : 'تحلیل فقط با سابقه حساب jetvpn.');
+
+    return {
+      'serverIndex': bestIdx,
+      'serverName': (bestIdx >= 0 && bestIdx < serverList.length) ? serverList[bestIdx].name : '',
+      'ping': (bestIdx >= 0 && bestIdx < serverList.length) ? serverList[bestIdx].ping : -1,
+      'mode': modeSuggest,
+      'reasons': reasons,
+      'logCount': log.length,
+      'source': _activeConfigSource,
+      'confidence': confidence,
+      'hour': hour,
+      'weekday': weekday,
+    };
+  }
+
+  Future<void> _aiApplySuggestion(Map<String, dynamic> suggestion) async {
+    final idx = suggestion['serverIndex'];
+    if (idx is! int || idx < 0 || idx >= serverList.length) {
+      _showToast('سرور معتبری برای اعمال نیست', isError: true);
+      return;
+    }
+    final target = serverList[idx];
+    final wasSmart = connectionModeSmart;
+    // سرور مشخص باید واقعاً همان انتخاب شود؛ مسیر هوشمند بعد از پینگ دوباره عوضش می‌کند
+    if (mounted) {
+      setState(() {
+        selectedServerIndex = idx;
+        connectionModeSmart = false;
+      });
+    }
+    await _saveSelectedServer(target, index: idx);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('pref_connection_mode_smart', false);
+      await prefs.setBool('pref_keep_last_server', true);
+      preferLastServer = true;
+    } catch (_) {}
+
+    await _aiLogEvent('ai_apply', extra: {
+      'server': target.name,
+      'mode': 'manual_pin',
+      'was_smart': wasSmart,
+    });
+
+    try {
+      if (_isVpnConnected || isConnecting || _isRecovering) {
+        await _disconnectSameAsMainButton(reason: 'ai_apply');
+        await Future.delayed(const Duration(milliseconds: 500));
+      }
+      if (!mounted) return;
+      // اتصال از مسیر عادی با selectedServerIndex پین‌شده (مود دستی)
+      await _toggleConnect();
+      _showToast('سرور «${target.name}» اعمال شد');
+      // حالت هوشمند را فقط به‌عنوان توصیه نگه نمی‌داریم — کاربر از خانه می‌تواند دوباره هوشمند کند
+      if (wasSmart && mounted) {
+        _showToast('برای نگه داشتن همین سرور، مود روی دستی ماند. در صورت تمایل دوباره هوشمند را روشن کنید.', isError: false);
+      }
+    } catch (e) {
+      debugPrint('aiApply: $e');
+      _showToast('اعمال پیشنهاد کامل نشد', isError: true);
+    }
+  }
+
+  String _geminiSecureId(String id) => '$_kGeminiSecurePrefix$id';
+
+  Future<Map<String, dynamic>> _geminiLoadMeta() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kGeminiMetaPrefsKey);
+      if (raw != null && raw.isNotEmpty) {
+        final d = json.decode(raw);
+        if (d is Map) return Map<String, dynamic>.from(d);
+      }
+    } catch (_) {}
+    return {
+      'activeId': null,
+      'autoFailover': false,
+      'keys': <dynamic>[],
+    };
+  }
+
+  Future<void> _geminiSaveMeta(Map<String, dynamic> meta) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kGeminiMetaPrefsKey, json.encode(meta));
+  }
+
+  /// مهاجرت کلید تک‌تایی قدیمی به پروفایل اول
+  Future<Map<String, dynamic>> _geminiEnsureMigrated() async {
+    final meta = await _geminiLoadMeta();
+    final keys = (meta['keys'] is List) ? List<dynamic>.from(meta['keys'] as List) : <dynamic>[];
+    if (keys.isNotEmpty) return meta;
+    try {
+      final legacy = await _secureStore.read(key: _kGeminiLegacySecureKey);
+      if (legacy != null && legacy.trim().isNotEmpty) {
+        final id = 'k${DateTime.now().millisecondsSinceEpoch}';
+        await _secureStore.write(key: _geminiSecureId(id), value: legacy.trim());
+        keys.add({
+          'id': id,
+          'name': 'کلید اصلی',
+          'status': 'saved',
+          'modelsListed': <String>[],
+          'modelsOk': <String>[],
+          'activeModel': null,
+          'lastTestAt': null,
+          'lastError': null,
+        });
+        meta['keys'] = keys;
+        meta['activeId'] = id;
+        await _geminiSaveMeta(meta);
+        _geminiApiLog('migration_legacy_key', action: 'key_storage', message: 'migrated=1');
+      }
+    } catch (e) {
+      _geminiApiLog('migration_failed', action: 'key_storage', exceptionType: e.runtimeType.toString());
+    }
+    return meta;
+  }
+
+  Future<String?> _geminiLoadKeyById(String id) async {
+    try {
+      final k = await _secureStore.read(key: _geminiSecureId(id));
+      if (k == null || k.trim().isEmpty) return null;
+      return k.trim();
+    } catch (e) {
+      _geminiApiLog('secure_storage_read_failed', action: 'key_storage', exceptionType: e.runtimeType.toString());
+      return null;
+    }
+  }
+
+  Future<String?> _geminiLoadKey() async {
+    final meta = await _geminiEnsureMigrated();
+    final activeId = meta['activeId']?.toString();
+    if (activeId == null || activeId.isEmpty) return null;
+    return _geminiLoadKeyById(activeId);
+  }
+
+  Future<void> _geminiSaveKeyForId(String id, String key) async {
+    final k = key.trim();
+    if (k.isEmpty) {
+      await _secureStore.delete(key: _geminiSecureId(id));
+      return;
+    }
+    await _secureStore.write(key: _geminiSecureId(id), value: k);
+  }
+
+  Future<void> _geminiDeleteKeyProfile(String id) async {
+    try {
+      await _secureStore.delete(key: _geminiSecureId(id));
+    } catch (_) {}
+    final meta = await _geminiLoadMeta();
+    final keys = (meta['keys'] is List) ? List<Map<String, dynamic>>.from(
+      (meta['keys'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+    ) : <Map<String, dynamic>>[];
+    keys.removeWhere((e) => '${e['id']}' == id);
+    meta['keys'] = keys;
+    if ('${meta['activeId']}' == id) {
+      meta['activeId'] = keys.isEmpty ? null : keys.first['id'];
+    }
+    await _geminiSaveMeta(meta);
+  }
+
+  /// سازگاری با کد قدیمی
+  Future<void> _geminiSaveKey(String key) async {
+    final meta = await _geminiEnsureMigrated();
+    var activeId = meta['activeId']?.toString();
+    if (activeId == null || activeId.isEmpty) {
+      activeId = 'k${DateTime.now().millisecondsSinceEpoch}';
+      final keys = (meta['keys'] is List) ? List<dynamic>.from(meta['keys'] as List) : <dynamic>[];
+      keys.add({
+        'id': activeId,
+        'name': 'کلید ${keys.length + 1}',
+        'status': 'saved',
+        'modelsListed': <String>[],
+        'modelsOk': <String>[],
+        'activeModel': null,
+        'lastTestAt': null,
+        'lastError': null,
+      });
+      meta['keys'] = keys;
+      meta['activeId'] = activeId;
+    }
+    await _geminiSaveKeyForId(activeId, key);
+    await _geminiSaveMeta(meta);
+  }
+
+  Future<void> _geminiDeleteKey() async {
+    final meta = await _geminiLoadMeta();
+    final activeId = meta['activeId']?.toString();
+    if (activeId != null && activeId.isNotEmpty) {
+      await _geminiDeleteKeyProfile(activeId);
+    }
+    try {
+      await _secureStore.delete(key: _kGeminiLegacySecureKey);
+    } catch (_) {}
+  }
+
+  String _geminiSafeContext(Map<String, dynamic>? suggestion) {
+    final buf = StringBuffer();
+    buf.writeln('اپ: JET VPN $appVersion (build $appVersionCode)');
+    buf.writeln('منبع فعال: ${_activeConfigSource == 'local_config' ? 'کانفیگ شخصی' : 'حساب jetvpn'}');
+    buf.writeln('حالت اتصال UI: ${connectionModeSmart ? 'هوشمند' : 'دستی'}');
+    buf.writeln('تونل: $tunnelMode');
+    buf.writeln('وضعیت VPN (UI): ${_isVpnConnected ? 'متصل' : 'قطع'}');
+    buf.writeln('تعداد سرور در لیست فعلی: ${serverList.length}');
+    if (suggestion != null) {
+      final name = '${suggestion['serverName'] ?? ''}';
+      final conf = '${suggestion['confidence'] ?? ''}';
+      final ping = suggestion['ping'];
+      if (name.isNotEmpty) buf.writeln('پیشنهاد موتور داخلی: $name');
+      if (ping is int && ping > 0) buf.writeln('پینگ پیشنهادی: $ping ms');
+      if (conf.isNotEmpty) buf.writeln('سطح اطمینان داخلی: $conf');
+      final reasons = suggestion['reasons'];
+      if (reasons is List && reasons.isNotEmpty) {
+        buf.writeln('دلایل موتور داخلی:');
+        for (final r in reasons.take(6)) {
+          buf.writeln('- $r');
+        }
+      }
+    }
+    buf.writeln('قوانین پاسخ: فارسی، کوتاه و کاربردی. هرگز درخواست کانفیگ خام، رمز، کلید API یا اطلاعات پرداخت نکن.');
+    buf.writeln('اگر داده کافی نیست بگو. پیشنهاد اتصال را به‌صورت توصیه متنی بده؛ دستور اجرای اتصال نده.');
+    return buf.toString();
+  }
+
+  String _redactSecrets(String s) {
+    try {
+      return s.replaceAll(RegExp(r'AIza[0-9A-Za-z_\-]{10,}'), 'AIza***REDACTED***');
+    } catch (_) {
+      return s;
+    }
+  }
+
+  /// فهرست مدل‌های API برای یک کلید
+  Future<Map<String, dynamic>> _geminiListModels(String apiKey) async {
+    final key = apiKey.trim();
+    if (key.isEmpty) {
+      return {'ok': false, 'code': 'no_key', 'msg': 'کلید خالی است', 'models': <String>[]};
+    }
+    final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models');
+    try {
+      final res = await http.get(uri, headers: {
+        'Accept': 'application/json',
+        'x-goog-api-key': key,
+      }).timeout(const Duration(seconds: 25));
+      Map<String, dynamic>? decoded;
+      try {
+        final d = json.decode(res.body);
+        if (d is Map) decoded = Map<String, dynamic>.from(d);
+      } catch (_) {}
+      if (res.statusCode != 200 || decoded == null) {
+        String msg = 'خطای list مدل‌ها (${res.statusCode})';
+        if (decoded != null && decoded['error'] is Map) {
+          final err = Map<String, dynamic>.from(decoded['error'] as Map);
+          final m = '${err['message'] ?? ''}';
+          if (m.isNotEmpty) msg = m.length > 160 ? '${m.substring(0, 160)}…' : m;
+        } else if (res.body.isNotEmpty) {
+          final sn = _redactSecrets(res.body.replaceAll(RegExp(r'\s+'), ' ').trim());
+          _geminiApiLog('list_models_failed', action: 'discover', httpStatus: res.statusCode,
+              message: sn.length > 180 ? sn.substring(0, 180) : sn);
+        }
+        return {'ok': false, 'code': 'http_${res.statusCode}', 'msg': msg, 'models': <String>[]};
+      }
+      final models = <String>[];
+      final rawList = decoded['models'];
+      if (rawList is List) {
+        for (final m in rawList) {
+          if (m is! Map) continue;
+          final name = '${m['name'] ?? ''}'; // models/xxx
+          final methods = m['supportedGenerationMethods'];
+          final canGen = methods is List && methods.map((e) => '$e').contains('generateContent');
+          if (!canGen) continue;
+          var id = name;
+          if (id.startsWith('models/')) id = id.substring(7);
+          // فقط مدل‌های متنی متعارف — Live/embedding کنار
+          final low = id.toLowerCase();
+          if (low.contains('embed') || low.contains('aqa') || low.contains('tts') || low.contains('live')) {
+            continue;
+          }
+          if (id.isNotEmpty) models.add(id);
+        }
+      }
+      _geminiApiLog('list_models_ok', action: 'discover', httpStatus: 200, message: 'count=${models.length}');
+      return {'ok': true, 'models': models};
+    } catch (e) {
+      _geminiApiLog('list_models_exception', action: 'discover', exceptionType: e.runtimeType.toString());
+      return {'ok': false, 'code': 'network', 'msg': 'دریافت فهرست مدل‌ها ناموفق بود', 'models': <String>[]};
+    }
+  }
+
+  /// آزمایش سبک generateContent روی چند مدل
+  Future<Map<String, dynamic>> _geminiProbeModels(String apiKey, List<String> candidates) async {
+    final okModels = <String>[];
+    final failed = <Map<String, String>>[];
+    final toTry = candidates.take(_kGeminiMaxProbeModels).toList();
+    if (toTry.isEmpty) {
+      toTry.addAll(_kGeminiModelFallback.take(_kGeminiMaxProbeModels));
+    }
+    for (final model in toTry) {
+      final r = await _geminiGenerateRaw(
+        apiKey: apiKey,
+        model: model,
+        userText: 'فقط یک کلمه بگو: آماده',
+        suggestion: null,
+        diagnosticAction: 'probe',
+      );
+      if (r['ok'] == true) {
+        okModels.add(model);
+      } else {
+        failed.add({'model': model, 'code': '${r['code']}', 'msg': '${r['msg']}'});
+        // 403 روی کلید — ادامه روی مدل‌های دیگر معمولاً بی‌فایده است
+        if ('${r['code']}' == 'forbidden' || '${r['code']}' == 'invalid') {
+          break;
+        }
+      }
+      await Future.delayed(const Duration(milliseconds: 350));
+    }
+    return {'okModels': okModels, 'failed': failed};
+  }
+
+  Future<Map<String, dynamic>> _geminiGenerateRaw({
+    required String apiKey,
+    required String model,
+    required String userText,
+    Map<String, dynamic>? suggestion,
+    String diagnosticAction = 'chat',
+  }) async {
+    final key = apiKey.trim();
+    if (key.isEmpty) {
+      return {'ok': false, 'code': 'no_key', 'msg': 'کلید Gemini وارد نشده است.'};
+    }
+    final systemCtx = _geminiSafeContext(suggestion);
+    final bodyStr = json.encode({
+      'contents': [
+        {
+          'parts': [
+            {'text': '$systemCtx\n\nسؤال کاربر:\n${userText.trim()}'},
+          ],
+        }
+      ],
+      'generationConfig': {'temperature': 0.4, 'maxOutputTokens': 512},
+    });
+    final uri = Uri.parse(
+      'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
+    );
+    try {
+      final res = await http
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Accept': 'application/json',
+              'x-goog-api-key': key,
+            },
+            body: bodyStr,
+          )
+          .timeout(const Duration(seconds: 35));
+
+      Map<String, dynamic>? decoded;
+      try {
+        final d = json.decode(res.body);
+        if (d is Map) decoded = Map<String, dynamic>.from(d);
+      } catch (_) {}
+
+      if (res.statusCode == 200 && decoded != null) {
+        final candidates = decoded['candidates'];
+        String responseText = '';
+        if (candidates is List && candidates.isNotEmpty) {
+          final c = candidates.first;
+          if (c is Map && c['content'] is Map && c['content']['parts'] is List) {
+            final buf = StringBuffer();
+            for (final part in c['content']['parts']) {
+              if (part is Map && part['text'] != null) buf.write(part['text']);
+            }
+            responseText = buf.toString().trim();
+          }
+        }
+        if (responseText.isEmpty) {
+          _geminiApiLog('response_empty', action: diagnosticAction, httpStatus: 200, message: 'model=$model');
+          return {'ok': false, 'code': 'empty', 'msg': 'پاسخ خالی از Gemini دریافت شد.'};
+        }
+        _geminiApiLog('request_success', action: diagnosticAction, httpStatus: 200, message: 'model=$model');
+        return {'ok': true, 'text': responseText, 'model': model};
+      }
+
+      String status = '', apiMessage = '', errCode = '';
+      if (decoded != null && decoded['error'] is Map) {
+        final err = Map<String, dynamic>.from(decoded['error'] as Map);
+        status = '${err['status'] ?? ''}';
+        apiMessage = '${err['message'] ?? ''}';
+        errCode = '${err['code'] ?? ''}';
+      }
+      final bodyKind = decoded != null ? 'json' : 'non_json';
+      String snippet = '';
+      if (decoded == null) {
+        snippet = _redactSecrets(res.body.replaceAll(RegExp(r'\s+'), ' ').trim());
+        if (snippet.length > 200) snippet = '${snippet.substring(0, 200)}…';
+      } else {
+        snippet = 'code=$errCode status=$status msg=${apiMessage.length > 120 ? '${apiMessage.substring(0, 120)}…' : apiMessage}';
+      }
+      _geminiApiLog('request_failed', action: diagnosticAction, httpStatus: res.statusCode,
+          apiStatus: status.isEmpty ? null : status, message: 'model=$model kind=$bodyKind $snippet');
+
+      String code = 'http_${res.statusCode}';
+      String msg = 'خطای Gemini (کد ${res.statusCode})';
+      if (status.contains('INVALID') || res.statusCode == 400) {
+        code = 'invalid';
+        msg = apiMessage.isNotEmpty ? (apiMessage.length > 160 ? '${apiMessage.substring(0, 160)}…' : apiMessage) : 'کلید یا درخواست نامعتبر است.';
+      } else if (status.contains('PERMISSION') || res.statusCode == 403) {
+        code = 'forbidden';
+        msg = apiMessage.isNotEmpty
+            ? (apiMessage.length > 180 ? '${apiMessage.substring(0, 180)}…' : apiMessage)
+            : 'دسترسی کلید محدود است یا API برای این پروژه فعال نیست.';
+      } else if (res.statusCode == 429 || status.contains('RESOURCE_EXHAUSTED')) {
+        code = 'quota';
+        msg = 'سهمیه یا محدودیت نرخ پر شده است.';
+      } else if (res.statusCode == 404) {
+        code = 'model';
+        msg = 'مدل در دسترس این کلید نیست.';
+      } else if (apiMessage.isNotEmpty) {
+        msg = apiMessage.length > 160 ? '${apiMessage.substring(0, 160)}…' : apiMessage;
+      }
+      return {'ok': false, 'code': code, 'msg': msg};
+    } on TimeoutException {
+      _geminiApiLog('transport_exception', action: diagnosticAction, exceptionType: 'TimeoutException', message: 'model=$model');
+      return {'ok': false, 'code': 'network', 'msg': 'پاسخ Gemini طول کشید. شبکه یا فیلتر را بررسی کنید.'};
+    } catch (e) {
+      _geminiApiLog('transport_exception', action: diagnosticAction, exceptionType: e.runtimeType.toString(), message: 'model=$model');
+      return {'ok': false, 'code': 'network', 'msg': 'ارتباط با سرور Gemini برقرار نشد.'};
+    }
+  }
+
+  Future<Map<String, dynamic>> _geminiGenerate({
+    required String apiKey,
+    required String userText,
+    Map<String, dynamic>? suggestion,
+    String diagnosticAction = 'chat',
+    String? preferredModel,
+  }) async {
+    final meta = await _geminiEnsureMigrated();
+    final activeId = meta['activeId']?.toString();
+    List<String> tryModels = [];
+    if (preferredModel != null && preferredModel.isNotEmpty) {
+      tryModels.add(preferredModel);
+    }
+    if (activeId != null) {
+      final keys = (meta['keys'] is List) ? List<Map<String, dynamic>>.from(
+        (meta['keys'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+      ) : <Map<String, dynamic>>[];
+      Map<String, dynamic>? profile;
+      for (final k in keys) {
+        if ('${k['id']}' == activeId) {
+          profile = k;
+          break;
+        }
+      }
+      if (profile != null) {
+        final am = '${profile['activeModel'] ?? ''}';
+        if (am.isNotEmpty && !tryModels.contains(am)) tryModels.add(am);
+        final okList = profile['modelsOk'];
+        if (okList is List) {
+          for (final m in okList) {
+            final s = '$m';
+            if (s.isNotEmpty && !tryModels.contains(s)) tryModels.add(s);
+          }
+        }
+      }
+    }
+    for (final m in _kGeminiModelFallback) {
+      if (!tryModels.contains(m)) tryModels.add(m);
+    }
+    if (tryModels.isEmpty) tryModels.add(_kGeminiModel);
+
+    _geminiApiLog('request_started', action: diagnosticAction, message: 'candidates=${tryModels.length}');
+
+    Map<String, dynamic>? lastFail;
+    for (final model in tryModels) {
+      final r = await _geminiGenerateRaw(
+        apiKey: apiKey,
+        model: model,
+        userText: userText,
+        suggestion: suggestion,
+        diagnosticAction: diagnosticAction,
+      );
+      if (r['ok'] == true) return r;
+      lastFail = r;
+      final code = '${r['code']}';
+      // فقط برای مدل ناموجود سراغ بعدی برو
+      if (code != 'model' && code != 'http_404') {
+        break;
+      }
+    }
+    return lastFail ?? {'ok': false, 'code': 'error', 'msg': 'درخواست Gemini ناموفق بود.'};
+  }
+
+  Future<Map<String, dynamic>> _geminiValidateKey(String apiKey) async {
+    return _geminiGenerate(
+      apiKey: apiKey,
+      userText: 'فقط با یک جمله کوتاه فارسی بگو آماده‌ای.',
+      suggestion: null,
+      diagnosticAction: 'wizard_test',
+    );
+  }
+
+  /// افزودن کلید + list + probe و ذخیره نتایج
+  Future<Map<String, dynamic>> _geminiAddAndDiscover({
+    required String apiKey,
+    required String displayName,
+  }) async {
+    final key = apiKey.trim();
+    if (key.length < 20) {
+      return {'ok': false, 'msg': 'کلید خیلی کوتاه است.'};
+    }
+    final id = 'k${DateTime.now().millisecondsSinceEpoch}';
+    await _geminiSaveKeyForId(id, key);
+
+    final listRes = await _geminiListModels(key);
+    final listed = (listRes['models'] is List)
+        ? (listRes['models'] as List).map((e) => '$e').toList()
+        : <String>[];
+
+    List<String> probeTargets = listed;
+    if (probeTargets.isEmpty) {
+      probeTargets = List<String>.from(_kGeminiModelFallback);
+    }
+    // اولویت flash
+    probeTargets.sort((a, b) {
+      int score(String s) {
+        final l = s.toLowerCase();
+        if (l.contains('flash') && !l.contains('lite')) return 0;
+        if (l.contains('flash')) return 1;
+        if (l.contains('pro')) return 2;
+        return 3;
+      }
+      return score(a).compareTo(score(b));
+    });
+
+    final probe = await _geminiProbeModels(key, probeTargets);
+    final okModels = (probe['okModels'] is List)
+        ? (probe['okModels'] as List).map((e) => '$e').toList()
+        : <String>[];
+
+    final meta = await _geminiLoadMeta();
+    final keys = (meta['keys'] is List) ? List<Map<String, dynamic>>.from(
+      (meta['keys'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+    ) : <Map<String, dynamic>>[];
+
+    String status = 'error';
+    String? lastError;
+    if (okModels.isNotEmpty) {
+      status = 'ready';
+    } else if (listRes['ok'] == true && listed.isNotEmpty) {
+      status = 'listed_only';
+      lastError = 'مدل‌ها list شدند اما تست generateContent موفق نبود.';
+    } else {
+      status = 'error';
+      lastError = '${listRes['msg'] ?? 'شناسایی ناموفق'}';
+    }
+
+    final profile = {
+      'id': id,
+      'name': displayName.trim().isEmpty ? 'کلید ${keys.length + 1}' : displayName.trim(),
+      'status': status,
+      'modelsListed': listed,
+      'modelsOk': okModels,
+      'activeModel': okModels.isNotEmpty ? okModels.first : null,
+      'lastTestAt': DateTime.now().toIso8601String(),
+      'lastError': lastError,
+    };
+    keys.add(profile);
+    meta['keys'] = keys;
+    if (meta['activeId'] == null || okModels.isNotEmpty) {
+      meta['activeId'] = id;
+    }
+    await _geminiSaveMeta(meta);
+
+    if (okModels.isEmpty) {
+      return {
+        'ok': false,
+        'msg': lastError ?? 'هیچ مدل موفقی برای این کلید پیدا نشد.',
+        'profile': profile,
+      };
+    }
+    return {'ok': true, 'msg': 'کلید آماده است · مدل: ${okModels.first}', 'profile': profile};
+  }
+
+  Future<Map<String, dynamic>> _geminiRediscover(String id) async {
+    final key = await _geminiLoadKeyById(id);
+    if (key == null) return {'ok': false, 'msg': 'کلید یافت نشد'};
+    final meta = await _geminiLoadMeta();
+    final keys = (meta['keys'] is List) ? List<Map<String, dynamic>>.from(
+      (meta['keys'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+    ) : <Map<String, dynamic>>[];
+    final idx = keys.indexWhere((e) => '${e['id']}' == id);
+    if (idx < 0) return {'ok': false, 'msg': 'پروفایل یافت نشد'};
+
+    final listRes = await _geminiListModels(key);
+    final listed = (listRes['models'] is List)
+        ? (listRes['models'] as List).map((e) => '$e').toList()
+        : <String>[];
+    var probeTargets = listed.isNotEmpty ? listed : List<String>.from(_kGeminiModelFallback);
+    probeTargets.sort((a, b) {
+      final la = a.toLowerCase(), lb = b.toLowerCase();
+      final sa = la.contains('flash') ? 0 : 1;
+      final sb = lb.contains('flash') ? 0 : 1;
+      return sa.compareTo(sb);
+    });
+    final probe = await _geminiProbeModels(key, probeTargets);
+    final okModels = (probe['okModels'] is List)
+        ? (probe['okModels'] as List).map((e) => '$e').toList()
+        : <String>[];
+
+    keys[idx]['modelsListed'] = listed;
+    keys[idx]['modelsOk'] = okModels;
+    keys[idx]['activeModel'] = okModels.isNotEmpty ? okModels.first : keys[idx]['activeModel'];
+    keys[idx]['status'] = okModels.isNotEmpty ? 'ready' : 'error';
+    keys[idx]['lastTestAt'] = DateTime.now().toIso8601String();
+    keys[idx]['lastError'] = okModels.isEmpty ? (listRes['msg'] ?? 'تست ناموفق') : null;
+    meta['keys'] = keys;
+    await _geminiSaveMeta(meta);
+    return {
+      'ok': okModels.isNotEmpty,
+      'msg': okModels.isNotEmpty ? 'مدل‌های موفق: ${okModels.length}' : '${keys[idx]['lastError']}',
+      'profile': keys[idx],
+    };
+  }
+
+  Future<void> _openJetAiSpace() async {
+    if (!mounted) return;
+    if (_jetAiSheetOpen) return;
+    _jetAiSheetOpen = true;
+    _jetAiBannerMsg = null;
+    unawaited(_aiLogEvent('ai_open'));
+
+    Map<String, dynamic> suggestion = {
+      'serverIndex': -1,
+      'serverName': '',
+      'ping': -1,
+      'mode': connectionModeSmart ? 'smart' : 'manual',
+      'reasons': <String>['در حال بررسی سرورها و سابقه اتصال شما…'],
+      'logCount': 0,
+      'source': _activeConfigSource,
+      'confidence': 'low',
+      '__started': false,
+    };
+    var loading = true;
+    List<Map<String, dynamic>> logPreview = [];
+    String? sheetMsg;
+    bool sheetMsgError = false;
+
+    final geminiKeyCtrl = TextEditingController();
+    final geminiNameCtrl = TextEditingController(text: 'کلید من');
+    final geminiAskCtrl = TextEditingController();
+    var geminiBusy = false;
+    String geminiReply = '';
+    var showAddKey = false;
+    Map<String, dynamic> geminiMeta = {
+      'activeId': null,
+      'autoFailover': false,
+      'keys': <dynamic>[],
+    };
+
+    try {
+      geminiMeta = await _geminiEnsureMigrated();
+    } catch (_) {}
+
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (ctx) {
+          return Directionality(
+            textDirection: TextDirection.rtl,
+            child: StatefulBuilder(
+              builder: (ctx, setModal) {
+                void showSheetMsg(String m, {bool error = false}) {
+                  setModal(() {
+                    sheetMsg = m;
+                    sheetMsgError = error;
+                  });
+                  Future.delayed(const Duration(seconds: 5), () {
+                    if (ctx.mounted) {
+                      setModal(() {
+                        if (sheetMsg == m) sheetMsg = null;
+                      });
+                    }
+                  });
+                }
+
+                List<Map<String, dynamic>> keyProfiles() {
+                  final keys = geminiMeta['keys'];
+                  if (keys is! List) return [];
+                  return keys
+                      .whereType<Map>()
+                      .map((e) => Map<String, dynamic>.from(e))
+                      .toList();
+                }
+
+                if (loading && suggestion['__started'] != true) {
+                  suggestion['__started'] = true;
+                  Future(() async {
+                    try {
+                      logPreview = await _aiReadLogForActiveSource();
+                      if (ctx.mounted) setModal(() {});
+                      final nowMs = DateTime.now().millisecondsSinceEpoch;
+                      final canReuse = _aiLastSuggestion != null &&
+                          _aiLastSuggestAtMs != null &&
+                          (nowMs - _aiLastSuggestAtMs!) < 90000 &&
+                          '${_aiLastSuggestion!['source']}' == _activeConfigSource &&
+                          serverList.isNotEmpty &&
+                          (_aiLastSuggestion!['serverIndex'] is int) &&
+                          (_aiLastSuggestion!['serverIndex'] as int) >= 0 &&
+                          (_aiLastSuggestion!['serverIndex'] as int) < serverList.length;
+                      Map<String, dynamic> s2;
+                      if (canReuse) {
+                        s2 = Map<String, dynamic>.from(_aiLastSuggestion!);
+                        final reasons = List<String>.from(
+                            (s2['reasons'] is List) ? (s2['reasons'] as List).map((e) => '$e') : []);
+                        reasons.insert(0, 'همان پیشنهاد اخیر (کمتر از ۹۰ ثانیه پیش).');
+                        s2['reasons'] = reasons;
+                      } else {
+                        if (serverList.isNotEmpty) {
+                          try {
+                            await _pingAllServers(allowFallbackSwitch: false)
+                                .timeout(const Duration(seconds: 10));
+                          } catch (_) {}
+                        }
+                        s2 = await _computeJetAiSuggestion();
+                        _aiLastSuggestion = Map<String, dynamic>.from(s2);
+                        _aiLastSuggestAtMs = nowMs;
+                      }
+                      if (ctx.mounted) {
+                        setModal(() {
+                          suggestion = {...s2, '__started': true};
+                          loading = false;
+                        });
+                      }
+                    } catch (_) {
+                      if (ctx.mounted) {
+                        setModal(() {
+                          loading = false;
+                          suggestion = {
+                            ...suggestion,
+                            'reasons': ['تحلیل کامل نشد؛ بعداً دوباره تلاش کنید.'],
+                            '__started': true,
+                          };
+                        });
+                      }
+                    }
+                  });
+                }
+
+                final reasons = (suggestion['reasons'] is List)
+                    ? (suggestion['reasons'] as List).map((e) => '$e').toList()
+                    : <String>[];
+                final name = '${suggestion['serverName'] ?? ''}';
+                final ping = suggestion['ping'];
+                final mode = '${suggestion['mode'] ?? ''}';
+                final src = '${suggestion['source'] ?? ''}';
+                final conf = '${suggestion['confidence'] ?? 'low'}';
+                final profiles = keyProfiles();
+                final activeId = '${geminiMeta['activeId'] ?? ''}';
+
+                return Container(
+                  height: MediaQuery.of(ctx).size.height * 0.9,
+                  decoration: const BoxDecoration(
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF1A1035), Color(0xFF0B1224), Color(0xFF070B18)],
+                    ),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 10),
+                        Container(
+                          width: 42,
+                          height: 4,
+                          decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(18, 14, 18, 6),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: LinearGradient(colors: [
+                                    const Color(0xFFA78BFA).withOpacity(0.9),
+                                    const Color(0xFF22D3EE).withOpacity(0.7),
+                                  ]),
+                                ),
+                                child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 22),
+                              ),
+                              const SizedBox(width: 12),
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('هوش مصنوعی JET',
+                                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 17)),
+                                    SizedBox(height: 2),
+                                    Text('پیشنهاد داخلی بالا · Gemini اختیاری پایین',
+                                        style: TextStyle(color: Colors.white54, fontSize: 11.5)),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: () => Navigator.pop(ctx),
+                                icon: const Icon(Icons.close_rounded, color: Colors.white54),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (loading)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                            child: LinearProgressIndicator(
+                              minHeight: 3,
+                              backgroundColor: Colors.white10,
+                              color: Color(0xFFA78BFA),
+                            ),
+                          ),
+                        if (sheetMsg != null && sheetMsg!.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 4, 18, 6),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: sheetMsgError
+                                    ? const Color(0xFF7F1D1D).withOpacity(0.9)
+                                    : const Color(0xFF14532D).withOpacity(0.9),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(sheetMsg!,
+                                  style: const TextStyle(color: Colors.white, fontSize: 12.5, height: 1.35)),
+                            ),
+                          ),
+                        Expanded(
+                          child: ListView(
+                            padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
+                            children: [
+                              // ── پیشنهاد اتصال (موتور داخلی) ──
+                              Container(
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: const Color(0xFFA78BFA).withOpacity(0.35)),
+                                  gradient: LinearGradient(colors: [
+                                    const Color(0xFFA78BFA).withOpacity(0.14),
+                                    const Color(0xFF22D3EE).withOpacity(0.08),
+                                  ]),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const Text('پیشنهاد اتصال',
+                                            style: TextStyle(
+                                                color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+                                        const Spacer(),
+                                        if (loading)
+                                          const SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(strokeWidth: 2),
+                                          )
+                                        else
+                                          Text(
+                                            conf == 'high'
+                                                ? 'پیشنهاد مطمئن'
+                                                : conf == 'medium'
+                                                    ? 'پیشنهاد متوسط'
+                                                    : 'پیشنهاد اولیه',
+                                            style: TextStyle(
+                                              color: conf == 'high'
+                                                  ? const Color(0xFF34D399)
+                                                  : conf == 'medium'
+                                                      ? const Color(0xFFFBBF24)
+                                                      : Colors.white38,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      loading
+                                          ? 'در حال پینگ و تحلیل…'
+                                          : (name.isEmpty ? 'سروری پیشنهاد نشد' : name),
+                                      style: const TextStyle(
+                                          color: Color(0xFFC4B5FD), fontWeight: FontWeight.w900, fontSize: 18),
+                                    ),
+                                    if (!loading) ...[
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        [
+                                          if (ping is int && ping > 0) 'پینگ $ping ms',
+                                          mode == 'smart' ? 'حالت هوشمند' : 'حالت دستی',
+                                          src == 'local_config' ? 'منبع: شخصی' : 'منبع: jetvpn',
+                                        ].join(' · '),
+                                        style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                                      ),
+                                    ],
+                                    const SizedBox(height: 12),
+                                    ...reasons.map(
+                                      (r) => Padding(
+                                        padding: const EdgeInsets.only(bottom: 6),
+                                        child: Row(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            const Text('• ', style: TextStyle(color: Color(0xFF22D3EE))),
+                                            Expanded(
+                                              child: Text(r,
+                                                  style: const TextStyle(
+                                                      color: Colors.white70, height: 1.35, fontSize: 13)),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 14),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: ElevatedButton.icon(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(0xFFA78BFA),
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(vertical: 14),
+                                          shape: RoundedRectangleBorder(
+                                              borderRadius: BorderRadius.circular(14)),
+                                        ),
+                                        onPressed: (loading || name.isEmpty)
+                                            ? null
+                                            : () async {
+                                                Navigator.pop(ctx);
+                                                await _aiApplySuggestion(suggestion);
+                                              },
+                                        icon: const Icon(Icons.bolt_rounded),
+                                        label: const Text('اعمال پیشنهاد',
+                                            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: loading
+                                          ? null
+                                          : () async {
+                                              setModal(() {
+                                                loading = true;
+                                                suggestion = {
+                                                  ...suggestion,
+                                                  '__started': true,
+                                                  'reasons': ['تحلیل دوباره…'],
+                                                };
+                                              });
+                                              try {
+                                                if (serverList.isNotEmpty) {
+                                                  await _pingAllServers(allowFallbackSwitch: false)
+                                                      .timeout(const Duration(seconds: 10));
+                                                }
+                                              } catch (_) {}
+                                              final s2 = await _computeJetAiSuggestion();
+                                              _aiLastSuggestion = Map<String, dynamic>.from(s2);
+                                              _aiLastSuggestAtMs = DateTime.now().millisecondsSinceEpoch;
+                                              setModal(() {
+                                                suggestion = {...s2, '__started': true};
+                                                loading = false;
+                                              });
+                                            },
+                                      child: const Text('تحلیل دوباره',
+                                          style: TextStyle(color: Color(0xFF22D3EE))),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              Text(
+                                'رویدادهای محلی: ${suggestion['logCount'] ?? logPreview.length}',
+                                style: const TextStyle(color: Colors.white38, fontSize: 11.5),
+                              ),
+                              const SizedBox(height: 18),
+                              // ── Gemini یکپارچه (کلیدها + دستیار) ──
+                              Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(color: const Color(0xFF22D3EE).withOpacity(0.3)),
+                                  color: Colors.white.withOpacity(0.03),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Row(
+                                      children: [
+                                        Icon(Icons.auto_awesome, color: Color(0xFF22D3EE), size: 18),
+                                        SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            'Gemini · مدیریت کلید و دستیار',
+                                            style: TextStyle(
+                                                color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    const Text(
+                                      'چند کلید شخصی روی همین گوشی. کلید به سرور JET ارسال نمی‌شود. موتور داخلی بدون Gemini هم کار می‌کند.',
+                                      style: TextStyle(color: Colors.white38, fontSize: 11.5, height: 1.35),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    if (profiles.isEmpty && !showAddKey)
+                                      TextButton.icon(
+                                        onPressed: () => setModal(() => showAddKey = true),
+                                        icon: const Icon(Icons.add, color: Color(0xFF22D3EE)),
+                                        label: const Text('افزودن کلید Gemini',
+                                            style: TextStyle(color: Color(0xFF22D3EE))),
+                                      ),
+                                    ...profiles.map((pr) {
+                                      final id = '${pr['id']}';
+                                      final isActive = id == activeId;
+                                      final st = '${pr['status'] ?? ''}';
+                                      final okN = (pr['modelsOk'] is List) ? (pr['modelsOk'] as List).length : 0;
+                                      final listedN =
+                                          (pr['modelsListed'] is List) ? (pr['modelsListed'] as List).length : 0;
+                                      final am = '${pr['activeModel'] ?? '—'}';
+                                      return Container(
+                                        margin: const EdgeInsets.only(bottom: 8),
+                                        padding: const EdgeInsets.all(10),
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(12),
+                                          border: Border.all(
+                                            color: isActive
+                                                ? const Color(0xFF22D3EE).withOpacity(0.55)
+                                                : Colors.white12,
+                                          ),
+                                          color: isActive
+                                              ? const Color(0xFF22D3EE).withOpacity(0.08)
+                                              : Colors.white.withOpacity(0.02),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    '${pr['name'] ?? 'کلید'}',
+                                                    style: const TextStyle(
+                                                        color: Colors.white, fontWeight: FontWeight.w700),
+                                                  ),
+                                                ),
+                                                Text(
+                                                  isActive ? 'فعال' : st,
+                                                  style: TextStyle(
+                                                    color: isActive
+                                                        ? const Color(0xFF34D399)
+                                                        : Colors.white38,
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              'مدل فعال: $am · موفق: $okN · list: $listedN',
+                                              style: const TextStyle(color: Colors.white54, fontSize: 11),
+                                            ),
+                                            if (pr['lastError'] != null && '${pr['lastError']}'.isNotEmpty)
+                                              Text(
+                                                '${pr['lastError']}',
+                                                style: const TextStyle(color: Color(0xFFFBBF24), fontSize: 10.5),
+                                              ),
+                                            const SizedBox(height: 6),
+                                            Wrap(
+                                              spacing: 4,
+                                              runSpacing: 0,
+                                              children: [
+                                                if (!isActive)
+                                                  TextButton(
+                                                    onPressed: geminiBusy
+                                                        ? null
+                                                        : () async {
+                                                            geminiMeta['activeId'] = id;
+                                                            await _geminiSaveMeta(geminiMeta);
+                                                            setModal(() {});
+                                                            showSheetMsg('کلید «${pr['name']}» فعال شد');
+                                                          },
+                                                    child: const Text('فعال‌سازی',
+                                                        style: TextStyle(color: Color(0xFF22D3EE), fontSize: 12)),
+                                                  ),
+                                                TextButton(
+                                                  onPressed: geminiBusy
+                                                      ? null
+                                                      : () async {
+                                                          setModal(() => geminiBusy = true);
+                                                          final r = await _geminiRediscover(id);
+                                                          geminiMeta = await _geminiLoadMeta();
+                                                          setModal(() => geminiBusy = false);
+                                                          showSheetMsg('${r['msg']}', error: r['ok'] != true);
+                                                        },
+                                                  child: const Text('بررسی مدل‌ها',
+                                                      style: TextStyle(color: Color(0xFFA78BFA), fontSize: 12)),
+                                                ),
+                                                if (pr['modelsOk'] is List && (pr['modelsOk'] as List).isNotEmpty)
+                                                  TextButton(
+                                                    onPressed: () async {
+                                                      final models = (pr['modelsOk'] as List).map((e) => '$e').toList();
+                                                      await showModalBottomSheet<void>(
+                                                        context: ctx,
+                                                        backgroundColor: const Color(0xFF131B2E),
+                                                        builder: (c2) {
+                                                          return Directionality(
+                                                            textDirection: TextDirection.rtl,
+                                                            child: ListView(
+                                                              shrinkWrap: true,
+                                                              children: [
+                                                                const ListTile(
+                                                                  title: Text('انتخاب مدل',
+                                                                      style: TextStyle(color: Colors.white)),
+                                                                ),
+                                                                ...models.map((m) => ListTile(
+                                                                      title: Text(m,
+                                                                          style: const TextStyle(
+                                                                              color: Colors.white70, fontSize: 13)),
+                                                                      trailing: m == am
+                                                                          ? const Icon(Icons.check,
+                                                                              color: Color(0xFF34D399))
+                                                                          : null,
+                                                                      onTap: () async {
+                                                                        final keys = keyProfiles();
+                                                                        for (var i = 0; i < keys.length; i++) {
+                                                                          if ('${keys[i]['id']}' == id) {
+                                                                            keys[i]['activeModel'] = m;
+                                                                          }
+                                                                        }
+                                                                        geminiMeta['keys'] = keys;
+                                                                        await _geminiSaveMeta(geminiMeta);
+                                                                        if (c2.mounted) Navigator.pop(c2);
+                                                                        setModal(() {});
+                                                                      },
+                                                                    )),
+                                                              ],
+                                                            ),
+                                                          );
+                                                        },
+                                                      );
+                                                    },
+                                                    child: const Text('مدل',
+                                                        style: TextStyle(color: Colors.white54, fontSize: 12)),
+                                                  ),
+                                                TextButton(
+                                                  onPressed: geminiBusy
+                                                      ? null
+                                                      : () async {
+                                                          await _geminiDeleteKeyProfile(id);
+                                                          geminiMeta = await _geminiLoadMeta();
+                                                          setModal(() {});
+                                                          showSheetMsg('کلید حذف شد');
+                                                        },
+                                                  child: const Text('حذف',
+                                                      style: TextStyle(color: Colors.redAccent, fontSize: 12)),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    }),
+                                    if (showAddKey || profiles.isEmpty) ...[
+                                      TextField(
+                                        controller: geminiNameCtrl,
+                                        style: const TextStyle(color: Colors.white, fontSize: 13),
+                                        decoration: InputDecoration(
+                                          labelText: 'نام نمایشی',
+                                          labelStyle: const TextStyle(color: Colors.white38),
+                                          filled: true,
+                                          fillColor: Colors.black26,
+                                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      TextField(
+                                        controller: geminiKeyCtrl,
+                                        obscureText: true,
+                                        style: const TextStyle(color: Colors.white, fontSize: 13),
+                                        decoration: InputDecoration(
+                                          labelText: 'کلید API از Google AI Studio',
+                                          labelStyle: const TextStyle(color: Colors.white38),
+                                          filled: true,
+                                          fillColor: Colors.black26,
+                                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        child: ElevatedButton(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: const Color(0xFF22D3EE),
+                                            foregroundColor: Colors.black,
+                                          ),
+                                          onPressed: geminiBusy
+                                              ? null
+                                              : () async {
+                                                  setModal(() => geminiBusy = true);
+                                                  final r = await _geminiAddAndDiscover(
+                                                    apiKey: geminiKeyCtrl.text,
+                                                    displayName: geminiNameCtrl.text,
+                                                  );
+                                                  geminiMeta = await _geminiLoadMeta();
+                                                  setModal(() {
+                                                    geminiBusy = false;
+                                                    if (r['ok'] == true) {
+                                                      showAddKey = false;
+                                                      geminiKeyCtrl.clear();
+                                                    }
+                                                  });
+                                                  showSheetMsg('${r['msg']}', error: r['ok'] != true);
+                                                },
+                                          child: Text(geminiBusy ? 'در حال شناسایی مدل‌ها…' : 'ذخیره و شناسایی مدل‌ها'),
+                                        ),
+                                      ),
+                                      if (profiles.isNotEmpty)
+                                        TextButton(
+                                          onPressed: () => setModal(() => showAddKey = false),
+                                          child: const Text('انصراف', style: TextStyle(color: Colors.white54)),
+                                        ),
+                                    ] else
+                                      TextButton.icon(
+                                        onPressed: () => setModal(() => showAddKey = true),
+                                        icon: const Icon(Icons.add, size: 18, color: Color(0xFF22D3EE)),
+                                        label: const Text('کلید دیگر', style: TextStyle(color: Color(0xFF22D3EE))),
+                                      ),
+                                    SwitchListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      activeColor: const Color(0xFF22D3EE),
+                                      title: const Text('تعویض خودکار کلید هنگام خطا',
+                                          style: TextStyle(color: Colors.white70, fontSize: 12.5)),
+                                      subtitle: const Text('پیش‌فرض خاموش — ممکن است سهمیه کلید دیگر مصرف شود',
+                                          style: TextStyle(color: Colors.white30, fontSize: 10.5)),
+                                      value: geminiMeta['autoFailover'] == true,
+                                      onChanged: (v) async {
+                                        geminiMeta['autoFailover'] = v;
+                                        await _geminiSaveMeta(geminiMeta);
+                                        setModal(() {});
+                                      },
+                                    ),
+                                    if (profiles.isNotEmpty) ...[
+                                      const SizedBox(height: 6),
+                                      TextField(
+                                        controller: geminiAskCtrl,
+                                        minLines: 2,
+                                        maxLines: 4,
+                                        style: const TextStyle(color: Colors.white, fontSize: 13),
+                                        decoration: InputDecoration(
+                                          hintText: 'سؤال از دستیار Gemini…',
+                                          hintStyle: const TextStyle(color: Colors.white30, fontSize: 12),
+                                          filled: true,
+                                          fillColor: Colors.black26,
+                                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        child: OutlinedButton.icon(
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor: const Color(0xFF22D3EE),
+                                            side: const BorderSide(color: Color(0xFF22D3EE)),
+                                          ),
+                                          onPressed: geminiBusy
+                                              ? null
+                                              : () async {
+                                                  final q = geminiAskCtrl.text.trim();
+                                                  if (q.isEmpty) {
+                                                    showSheetMsg('سؤالتان را بنویسید', error: true);
+                                                    return;
+                                                  }
+                                                  setModal(() => geminiBusy = true);
+                                                  final key = await _geminiLoadKey();
+                                                  if (key == null) {
+                                                    setModal(() => geminiBusy = false);
+                                                    showSheetMsg('کلید فعالی نیست', error: true);
+                                                    return;
+                                                  }
+                                                  var r = await _geminiGenerate(
+                                                    apiKey: key,
+                                                    userText: q,
+                                                    suggestion: suggestion,
+                                                  );
+                                                  // failover اختیاری
+                                                  if (r['ok'] != true && geminiMeta['autoFailover'] == true) {
+                                                    for (final pr in profiles) {
+                                                      final id = '${pr['id']}';
+                                                      if (id == activeId) continue;
+                                                      final k2 = await _geminiLoadKeyById(id);
+                                                      if (k2 == null) continue;
+                                                      geminiMeta['activeId'] = id;
+                                                      await _geminiSaveMeta(geminiMeta);
+                                                      r = await _geminiGenerate(
+                                                        apiKey: k2,
+                                                        userText: q,
+                                                        suggestion: suggestion,
+                                                      );
+                                                      if (r['ok'] == true) break;
+                                                    }
+                                                    geminiMeta = await _geminiLoadMeta();
+                                                  }
+                                                  if (!ctx.mounted) return;
+                                                  setModal(() {
+                                                    geminiBusy = false;
+                                                    if (r['ok'] == true) {
+                                                      geminiReply = '${r['text']}';
+                                                    } else {
+                                                      geminiReply = '';
+                                                      showSheetMsg('${r['msg']}', error: true);
+                                                    }
+                                                  });
+                                                },
+                                          icon: geminiBusy
+                                              ? const SizedBox(
+                                                  width: 14,
+                                                  height: 14,
+                                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                                )
+                                              : const Icon(Icons.chat_bubble_outline, size: 18),
+                                          label: Text(geminiBusy ? 'در حال پاسخ…' : 'پرسش از Gemini'),
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: geminiBusy
+                                            ? null
+                                            : () async {
+                                                setModal(() => geminiBusy = true);
+                                                final key = await _geminiLoadKey();
+                                                if (key == null) {
+                                                  setModal(() => geminiBusy = false);
+                                                  return;
+                                                }
+                                                final r = await _geminiGenerate(
+                                                  apiKey: key,
+                                                  userText:
+                                                      'پیشنهاد موتور داخلی را به زبان ساده توضیح بده. اعمال خودکار پیشنهاد نکن.',
+                                                  suggestion: suggestion,
+                                                );
+                                                if (!ctx.mounted) return;
+                                                setModal(() {
+                                                  geminiBusy = false;
+                                                  if (r['ok'] == true) {
+                                                    geminiReply = '${r['text']}';
+                                                  } else {
+                                                    showSheetMsg('${r['msg']}', error: true);
+                                                  }
+                                                });
+                                              },
+                                        child: const Text('توضیح پیشنهاد موتور داخلی',
+                                            style: TextStyle(color: Color(0xFFA78BFA), fontSize: 12.5)),
+                                      ),
+                                    ],
+                                    if (geminiReply.isNotEmpty) ...[
+                                      const SizedBox(height: 8),
+                                      Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black26,
+                                          borderRadius: BorderRadius.circular(12),
+                                          border: Border.all(color: Colors.white10),
+                                        ),
+                                        child: Text(geminiReply,
+                                            style: const TextStyle(
+                                                color: Colors.white70, fontSize: 13, height: 1.4)),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      );
+    } finally {
+      try {
+        geminiKeyCtrl.dispose();
+      } catch (_) {}
+      try {
+        geminiNameCtrl.dispose();
+      } catch (_) {}
+      try {
+        geminiAskCtrl.dispose();
+      } catch (_) {}
+      _jetAiSheetOpen = false;
+    }
   }
 
   void _openSettings() {
@@ -11889,6 +14215,21 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                         ],
                       ),
                       const Divider(color: Colors.white12, height: 24),
+                      if (_debugLogUnlocked) ...[
+                        ListTile(
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                          leading: const Icon(Icons.bug_report_outlined, color: Colors.orangeAccent),
+                          title: const Text('لاگ اتصال و گزارش فنی پشتیبانی',
+                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5)),
+                          subtitle: const Text('گزارش اتصال، اشتراک و خطاهای Gemini · با ۵ بار ضربه روی کلاسیک فعال می‌شود',
+                              style: TextStyle(color: Colors.white54, fontSize: 11)),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            _openConnLog();
+                          },
+                        ),
+                        const Divider(color: Colors.white12),
+                      ],
                       Theme(
                         data: Theme.of(ctx).copyWith(dividerColor: Colors.transparent),
                         child: ExpansionTile(
@@ -11906,25 +14247,6 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                             style: TextStyle(color: Colors.white38, fontSize: 11),
                           ),
                           children: [
-                      if (_debugLogUnlocked) ...[
-                        ListTile(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                          leading: const Icon(Icons.bug_report_outlined, color: Colors.orangeAccent),
-                          title: const Text(
-                            'لاگ اتصال (دیباگ)',
-                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
-                          ),
-                          subtitle: const Text(
-                            'رویدادهای وصل/قطع/بازیابی — ۵ بار ضربه روی کلاسیک',
-                            style: TextStyle(color: Colors.white54, fontSize: 11),
-                          ),
-                          onTap: () {
-                            Navigator.pop(ctx);
-                            _openConnLog();
-                          },
-                        ),
-                        const Divider(color: Colors.white12),
-                      ],
                       switchTile(
                         title: 'ترجیح پایداری',
                         subtitle: 'در اتصال هوشمند: پایدارتر به‌جای فقط کم‌پینگ',
@@ -12475,25 +14797,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 color: (_activeConfigSource == 'local_config' ? const Color(0xFFA78BFA) : t.accent).withOpacity(0.3),
               ),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  _activeConfigSource == 'local_config' ? Icons.folder_shared_rounded : Icons.verified_user_rounded,
-                  size: 14,
-                  color: _activeConfigSource == 'local_config' ? const Color(0xFFA78BFA) : t.accent,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  _activeConfigSource == 'local_config' ? 'منبع اتصال: کانفیگ شخصی' : 'منبع اتصال: حساب jetvpn',
-                  style: TextStyle(
-                    color: _activeConfigSource == 'local_config' ? const Color(0xFFC4B5FD) : t.accent,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
+            child: _buildSourceSwitchRow(t),
           ),
           SizedBox(height: jet ? 3 : 5),
           _buildSubscriptionOverviewCard(),
@@ -12562,20 +14866,16 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                   ),
                   IconButton(
                     tooltip: _activeConfigSource == 'local_config'
-                        ? 'برای بروزرسانی حساب، به منبع JET برگردید'
-                        : 'بروزرسانی اشتراک',
-                    onPressed: _activeConfigSource == 'local_config'
-                        ? null
-                        : () {
-                            if (savedUser != null && savedPass != null) {
-                              _fetchUserData(savedUser!, savedPass!, isManualRefresh: true);
-                            }
-                          },
-                    icon: Icon(
-                      Icons.sync_rounded,
-                      color: _activeConfigSource == 'local_config' ? t.muted : t.success,
-                      size: 20,
-                    ),
+                        ? 'بروزرسانی کانفیگ شخصی فعال'
+                        : 'بروزرسانی اشتراک jetvpn',
+                    onPressed: (isLoading || isRefreshingServers) ? null : _onHomeRefreshTap,
+                    icon: (isLoading || isRefreshingServers)
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: t.success),
+                          )
+                        : Icon(Icons.sync_rounded, color: t.success, size: 20),
                   ),
                 ],
               ),

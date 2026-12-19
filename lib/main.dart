@@ -28,8 +28,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.33';
-const int appVersionCode = 333;
+const String appVersion = 'v2.6.34';
+const int appVersionCode = 334;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -1579,16 +1579,42 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     } catch (_) {}
   }
 
-  void _geminiApiLog(String event, {String action = 'chat', int? httpStatus, String? apiStatus, String? message, String? exceptionType}) {
+  void _geminiApiLog(
+    String event, {
+    String action = 'chat',
+    int? httpStatus,
+    String? apiStatus,
+    String? message,
+    String? exceptionType,
+    String? endpoint,
+    String? method,
+    String? contentType,
+    String? server,
+    String? requestId,
+    String? bodyKind,
+    String? model,
+  }) {
     final now = DateTime.now();
     var safe = (message ?? '').replaceAll(RegExp(r'[\r\n]+'), ' ').trim();
-    safe = safe.replaceAll(RegExp(r'AIza[0-9A-Za-z_-]{20,}'), '[REDACTED_KEY]')
+    safe = safe
+        .replaceAll(RegExp(r'AIza[0-9A-Za-z_\-]{10,}'), '[REDACTED_KEY]')
         .replaceAll(RegExp(r'(key\s*[=:]\s*)[^&\s,;]+', caseSensitive: false), r'$1[REDACTED]')
         .replaceAll(RegExp(r'(authorization\s*[:=]\s*bearer\s+)[^\s,;]+', caseSensitive: false), r'$1[REDACTED]')
-        .replaceAll(RegExp(r'https?://[^\s?]+\?[^\s]+'), '[REDACTED_URL]');
-    if (safe.length > 220) safe = '${safe.substring(0, 220)}…';
-    final line = '${now.toIso8601String()} | action=$action | event=$event | model=$_kGeminiModel | endpoint=generativelanguage.googleapis.com/v1beta/models/*:generateContent'
+        .replaceAll(RegExp(r'(cookie\s*[:=]\s*)[^\s,;]+', caseSensitive: false), r'$1[REDACTED]')
+        .replaceAll(RegExp(r'https?://[^\s]+'), '[REDACTED_URL]');
+    if (safe.length > 240) safe = '${safe.substring(0, 240)}…';
+    final ep = (endpoint == null || endpoint.isEmpty)
+        ? 'unspecified'
+        : endpoint.replaceAll(RegExp(r'key=[^&\s]+'), 'key=[REDACTED]');
+    final line = '${now.toIso8601String()} | action=$action | event=$event'
+        ' | endpoint=$ep'
+        '${method == null || method.isEmpty ? '' : ' | method=$method'}'
+        '${model == null || model.isEmpty ? '' : ' | model=$model'}'
         '${httpStatus == null ? '' : ' | HTTP=$httpStatus'}'
+        '${contentType == null || contentType.isEmpty ? '' : ' | contentType=$contentType'}'
+        '${server == null || server.isEmpty ? '' : ' | server=$server'}'
+        '${requestId == null || requestId.isEmpty ? '' : ' | reqId=$requestId'}'
+        '${bodyKind == null || bodyKind.isEmpty ? '' : ' | body=$bodyKind'}'
         '${apiStatus == null || apiStatus.isEmpty ? '' : ' | status=$apiStatus'}'
         '${exceptionType == null || exceptionType.isEmpty ? '' : ' | exception=$exceptionType'}'
         '${safe.isEmpty ? '' : ' | message=$safe'}';
@@ -1600,6 +1626,49 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       await prefs.setString(_kGeminiDiagPrefsKey, json.encode(_geminiApiLogs.take(50).toList()));
     }).catchError((_) {});
     debugPrint('GEMINI_DIAG $line');
+  }
+
+  /// تشخیص پاسخ HTML گیت‌وی/فیلتر در برابر JSON رسمی API
+  Map<String, String> _geminiDescribeResponse(http.Response res) {
+    final ct = (res.headers['content-type'] ?? res.headers['Content-Type'] ?? '').toLowerCase();
+    final server = res.headers['server'] ?? res.headers['Server'] ?? '';
+    final reqId = res.headers['x-request-id'] ??
+        res.headers['X-Request-Id'] ??
+        res.headers['x-guploader-uploadid'] ??
+        res.headers['x-goog-request-id'] ??
+        '';
+    final body = res.body;
+    final trimmed = body.trimLeft();
+    final looksHtml = ct.contains('text/html') ||
+        trimmed.toLowerCase().startsWith('<!doctype') ||
+        trimmed.toLowerCase().startsWith('<html');
+    String bodyKind = 'unknown';
+    if (looksHtml) {
+      bodyKind = 'html_gateway';
+    } else if (ct.contains('json') || trimmed.startsWith('{')) {
+      bodyKind = 'json';
+    } else if (trimmed.isEmpty) {
+      bodyKind = 'empty';
+    } else {
+      bodyKind = 'text';
+    }
+    String snippet = '';
+    if (looksHtml) {
+      // عنوان تقریبی صفحه HTML بدون محتوای طولانی
+      final titleMatch = RegExp(r'<title[^>]*>([^<]*)</title>', caseSensitive: false).firstMatch(body);
+      final title = titleMatch != null ? titleMatch.group(1)!.trim() : '';
+      snippet = title.isNotEmpty ? 'html_title=$title' : 'html_body_len=${body.length}';
+    } else {
+      snippet = _redactSecrets(body.replaceAll(RegExp(r'\s+'), ' ').trim());
+      if (snippet.length > 200) snippet = '${snippet.substring(0, 200)}…';
+    }
+    return {
+      'contentType': ct.length > 80 ? ct.substring(0, 80) : ct,
+      'server': server.length > 60 ? server.substring(0, 60) : server,
+      'requestId': reqId.length > 80 ? reqId.substring(0, 80) : reqId,
+      'bodyKind': bodyKind,
+      'snippet': snippet,
+    };
   }
 
   String _maskSupportUsername(String? username) {
@@ -12899,60 +12968,135 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     }
   }
 
-  /// فهرست مدل‌های API برای یک کلید
+  /// فهرست مدل‌های API برای یک کلید — مستقل از generateContent
   Future<Map<String, dynamic>> _geminiListModels(String apiKey) async {
     final key = apiKey.trim();
     if (key.isEmpty) {
-      return {'ok': false, 'code': 'no_key', 'msg': 'کلید خالی است', 'models': <String>[]};
+      return {'ok': false, 'code': 'no_key', 'msg': 'کلید خالی است', 'models': <String>[], 'bodyKind': ''};
     }
-    final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models');
+    // سبک استاندارد Developer API: key در query (همان الگوی رایج کلاینت‌های موفق)
+    final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models').replace(
+      queryParameters: {'pageSize': '100'},
+    );
+    final epLabel = 'GET /v1beta/models';
+    _geminiApiLog('list_models_started', action: 'discover', endpoint: epLabel, method: 'GET');
     try {
-      final res = await http.get(uri, headers: {
-        'Accept': 'application/json',
-        'x-goog-api-key': key,
-      }).timeout(const Duration(seconds: 25));
+      final res = await http
+          .get(
+            uri,
+            headers: {
+              'Accept': 'application/json',
+              // هدر کمکی؛ منبع اصلی اعتبارسنجی همان query key است
+              'x-goog-api-key': key,
+              'User-Agent': 'JET-VPN/$appVersion (Flutter; Google-Generative-Language)',
+            },
+          )
+          .timeout(const Duration(seconds: 30));
+
+      final desc = _geminiDescribeResponse(res);
       Map<String, dynamic>? decoded;
       try {
         final d = json.decode(res.body);
         if (d is Map) decoded = Map<String, dynamic>.from(d);
       } catch (_) {}
-      if (res.statusCode != 200 || decoded == null) {
-        String msg = 'خطای list مدل‌ها (${res.statusCode})';
-        if (decoded != null && decoded['error'] is Map) {
-          final err = Map<String, dynamic>.from(decoded['error'] as Map);
-          final m = '${err['message'] ?? ''}';
-          if (m.isNotEmpty) msg = m.length > 160 ? '${m.substring(0, 160)}…' : m;
-        } else if (res.body.isNotEmpty) {
-          final sn = _redactSecrets(res.body.replaceAll(RegExp(r'\s+'), ' ').trim());
-          _geminiApiLog('list_models_failed', action: 'discover', httpStatus: res.statusCode,
-              message: sn.length > 180 ? sn.substring(0, 180) : sn);
-        }
-        return {'ok': false, 'code': 'http_${res.statusCode}', 'msg': msg, 'models': <String>[]};
-      }
-      final models = <String>[];
-      final rawList = decoded['models'];
-      if (rawList is List) {
-        for (final m in rawList) {
-          if (m is! Map) continue;
-          final name = '${m['name'] ?? ''}'; // models/xxx
-          final methods = m['supportedGenerationMethods'];
-          final canGen = methods is List && methods.map((e) => '$e').contains('generateContent');
-          if (!canGen) continue;
-          var id = name;
-          if (id.startsWith('models/')) id = id.substring(7);
-          // فقط مدل‌های متنی متعارف — Live/embedding کنار
-          final low = id.toLowerCase();
-          if (low.contains('embed') || low.contains('aqa') || low.contains('tts') || low.contains('live')) {
-            continue;
+
+      if (res.statusCode == 200 && decoded != null) {
+        final models = <String>[];
+        final rawList = decoded['models'];
+        if (rawList is List) {
+          for (final m in rawList) {
+            if (m is! Map) continue;
+            final name = '${m['name'] ?? ''}';
+            final methods = m['supportedGenerationMethods'];
+            final canGen = methods is List && methods.map((e) => '$e').contains('generateContent');
+            if (!canGen) continue;
+            var id = name.startsWith('models/') ? name.substring(7) : name;
+            final low = id.toLowerCase();
+            if (low.contains('embed') ||
+                low.contains('aqa') ||
+                low.contains('tts') ||
+                low.contains('live') ||
+                low.contains('imagen') ||
+                low.contains('gemma')) {
+              continue;
+            }
+            if (id.isNotEmpty) models.add(id);
           }
-          if (id.isNotEmpty) models.add(id);
         }
+        _geminiApiLog(
+          'list_models_ok',
+          action: 'discover',
+          endpoint: epLabel,
+          method: 'GET',
+          httpStatus: 200,
+          contentType: desc['contentType'],
+          server: desc['server'],
+          requestId: desc['requestId'],
+          bodyKind: 'json',
+          message: 'count=${models.length}',
+        );
+        return {'ok': true, 'models': models, 'bodyKind': 'json'};
       }
-      _geminiApiLog('list_models_ok', action: 'discover', httpStatus: 200, message: 'count=${models.length}');
-      return {'ok': true, 'models': models};
+
+      String status = '', apiMessage = '';
+      if (decoded != null && decoded['error'] is Map) {
+        final err = Map<String, dynamic>.from(decoded['error'] as Map);
+        status = '${err['status'] ?? ''}';
+        apiMessage = '${err['message'] ?? ''}';
+      }
+      final kind = desc['bodyKind'] ?? 'unknown';
+      _geminiApiLog(
+        'list_models_failed',
+        action: 'discover',
+        endpoint: epLabel,
+        method: 'GET',
+        httpStatus: res.statusCode,
+        contentType: desc['contentType'],
+        server: desc['server'],
+        requestId: desc['requestId'],
+        bodyKind: kind,
+        apiStatus: status.isEmpty ? null : status,
+        message: apiMessage.isNotEmpty ? apiMessage : (desc['snippet'] ?? ''),
+      );
+
+      String code = 'http_${res.statusCode}';
+      String msg;
+      if (kind == 'html_gateway') {
+        code = 'network_gateway';
+        msg =
+            'پاسخ ۴۰۳ از نوع HTML دریافت شد (احتمالاً فیلتر شبکه، VPN، یا لایهٔ واسط — نه JSON رسمی Gemini). یک‌بار بدون VPN یا با سرور دیگر امتحان کنید. اگر در اپ دیگری با همین کلید کار می‌کند، محدودیت Application/IP کلید در Google AI Studio را هم بررسی کنید.';
+      } else if (res.statusCode == 403) {
+        code = 'forbidden';
+        msg = apiMessage.isNotEmpty
+            ? apiMessage
+            : 'دسترسی رد شد (۴۰۳). Generative Language API را برای پروژهٔ کلید فعال کنید و محدودیت‌های کلید را بررسی کنید.';
+      } else if (res.statusCode == 400) {
+        code = 'invalid';
+        msg = apiMessage.isNotEmpty ? apiMessage : 'درخواست list نامعتبر بود.';
+      } else {
+        msg = apiMessage.isNotEmpty ? apiMessage : 'خطای list مدل‌ها (${res.statusCode})';
+      }
+      return {'ok': false, 'code': code, 'msg': msg, 'models': <String>[], 'bodyKind': kind};
+    } on TimeoutException {
+      _geminiApiLog('list_models_exception', action: 'discover', endpoint: epLabel, method: 'GET',
+          exceptionType: 'TimeoutException');
+      return {
+        'ok': false,
+        'code': 'network',
+        'msg': 'زمان list مدل‌ها تمام شد.',
+        'models': <String>[],
+        'bodyKind': '',
+      };
     } catch (e) {
-      _geminiApiLog('list_models_exception', action: 'discover', exceptionType: e.runtimeType.toString());
-      return {'ok': false, 'code': 'network', 'msg': 'دریافت فهرست مدل‌ها ناموفق بود', 'models': <String>[]};
+      _geminiApiLog('list_models_exception', action: 'discover', endpoint: epLabel, method: 'GET',
+          exceptionType: e.runtimeType.toString());
+      return {
+        'ok': false,
+        'code': 'network',
+        'msg': 'دریافت فهرست مدل‌ها ناموفق بود',
+        'models': <String>[],
+        'bodyKind': '',
+      };
     }
   }
 
@@ -12977,7 +13121,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       } else {
         failed.add({'model': model, 'code': '${r['code']}', 'msg': '${r['msg']}'});
         // 403 روی کلید — ادامه روی مدل‌های دیگر معمولاً بی‌فایده است
-        if ('${r['code']}' == 'forbidden' || '${r['code']}' == 'invalid') {
+        final c = '${r['code']}';
+        // ۴۰۳ کلید/شبکه: مدل بعدی را کور آزمایش نکن
+        if (c == 'forbidden' || c == 'invalid' || c == 'network_gateway' || c == 'network') {
           break;
         }
       }
@@ -13011,6 +13157,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     final uri = Uri.parse(
       'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
     );
+    final epLabel = 'POST /v1beta/models/$model:generateContent';
     try {
       final res = await http
           .post(
@@ -13019,11 +13166,13 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               'Content-Type': 'application/json; charset=utf-8',
               'Accept': 'application/json',
               'x-goog-api-key': key,
+              'User-Agent': 'JET-VPN/$appVersion (Flutter; Google-Generative-Language)',
             },
             body: bodyStr,
           )
           .timeout(const Duration(seconds: 35));
 
+      final desc = _geminiDescribeResponse(res);
       Map<String, dynamic>? decoded;
       try {
         final d = json.decode(res.body);
@@ -13044,34 +13193,44 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           }
         }
         if (responseText.isEmpty) {
-          _geminiApiLog('response_empty', action: diagnosticAction, httpStatus: 200, message: 'model=$model');
+          _geminiApiLog('response_empty', action: diagnosticAction, endpoint: epLabel, method: 'POST',
+              httpStatus: 200, model: model, bodyKind: 'json');
           return {'ok': false, 'code': 'empty', 'msg': 'پاسخ خالی از Gemini دریافت شد.'};
         }
-        _geminiApiLog('request_success', action: diagnosticAction, httpStatus: 200, message: 'model=$model');
+        _geminiApiLog('request_success', action: diagnosticAction, endpoint: epLabel, method: 'POST',
+            httpStatus: 200, model: model, bodyKind: 'json', contentType: desc['contentType']);
         return {'ok': true, 'text': responseText, 'model': model};
       }
 
-      String status = '', apiMessage = '', errCode = '';
+      String status = '', apiMessage = '';
       if (decoded != null && decoded['error'] is Map) {
         final err = Map<String, dynamic>.from(decoded['error'] as Map);
         status = '${err['status'] ?? ''}';
         apiMessage = '${err['message'] ?? ''}';
-        errCode = '${err['code'] ?? ''}';
       }
-      final bodyKind = decoded != null ? 'json' : 'non_json';
-      String snippet = '';
-      if (decoded == null) {
-        snippet = _redactSecrets(res.body.replaceAll(RegExp(r'\s+'), ' ').trim());
-        if (snippet.length > 200) snippet = '${snippet.substring(0, 200)}…';
-      } else {
-        snippet = 'code=$errCode status=$status msg=${apiMessage.length > 120 ? '${apiMessage.substring(0, 120)}…' : apiMessage}';
-      }
-      _geminiApiLog('request_failed', action: diagnosticAction, httpStatus: res.statusCode,
-          apiStatus: status.isEmpty ? null : status, message: 'model=$model kind=$bodyKind $snippet');
+      final kind = desc['bodyKind'] ?? 'unknown';
+      _geminiApiLog(
+        'request_failed',
+        action: diagnosticAction,
+        endpoint: epLabel,
+        method: 'POST',
+        httpStatus: res.statusCode,
+        model: model,
+        contentType: desc['contentType'],
+        server: desc['server'],
+        requestId: desc['requestId'],
+        bodyKind: kind,
+        apiStatus: status.isEmpty ? null : status,
+        message: apiMessage.isNotEmpty ? apiMessage : (desc['snippet'] ?? ''),
+      );
 
       String code = 'http_${res.statusCode}';
       String msg = 'خطای Gemini (کد ${res.statusCode})';
-      if (status.contains('INVALID') || res.statusCode == 400) {
+      if (kind == 'html_gateway') {
+        code = 'network_gateway';
+        msg =
+            'پاسخ ۴۰۳ HTML (لایهٔ شبکه/فیلتر/VPN) — نه خطای JSON مدل. مسیر دسترسی به generativelanguage.googleapis.com را بررسی کنید.';
+      } else if (status.contains('INVALID') || res.statusCode == 400) {
         code = 'invalid';
         msg = apiMessage.isNotEmpty ? (apiMessage.length > 160 ? '${apiMessage.substring(0, 160)}…' : apiMessage) : 'کلید یا درخواست نامعتبر است.';
       } else if (status.contains('PERMISSION') || res.statusCode == 403) {
@@ -13088,12 +13247,14 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       } else if (apiMessage.isNotEmpty) {
         msg = apiMessage.length > 160 ? '${apiMessage.substring(0, 160)}…' : apiMessage;
       }
-      return {'ok': false, 'code': code, 'msg': msg};
+      return {'ok': false, 'code': code, 'msg': msg, 'bodyKind': kind};
     } on TimeoutException {
-      _geminiApiLog('transport_exception', action: diagnosticAction, exceptionType: 'TimeoutException', message: 'model=$model');
+      _geminiApiLog('transport_exception', action: diagnosticAction, endpoint: epLabel, method: 'POST',
+          model: model, exceptionType: 'TimeoutException');
       return {'ok': false, 'code': 'network', 'msg': 'پاسخ Gemini طول کشید. شبکه یا فیلتر را بررسی کنید.'};
     } catch (e) {
-      _geminiApiLog('transport_exception', action: diagnosticAction, exceptionType: e.runtimeType.toString(), message: 'model=$model');
+      _geminiApiLog('transport_exception', action: diagnosticAction, endpoint: epLabel, method: 'POST',
+          model: model, exceptionType: e.runtimeType.toString());
       return {'ok': false, 'code': 'network', 'msg': 'ارتباط با سرور Gemini برقرار نشد.'};
     }
   }
@@ -13134,12 +13295,16 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         }
       }
     }
-    for (final m in _kGeminiModelFallback) {
-      if (!tryModels.contains(m)) tryModels.add(m);
+    // fallback ثابت فقط اگر هیچ مدل تأییدشده‌ای نداریم
+    if (tryModels.isEmpty) {
+      for (final m in _kGeminiModelFallback) {
+        if (!tryModels.contains(m)) tryModels.add(m);
+      }
     }
     if (tryModels.isEmpty) tryModels.add(_kGeminiModel);
 
-    _geminiApiLog('request_started', action: diagnosticAction, message: 'candidates=${tryModels.length}');
+    _geminiApiLog('request_started', action: diagnosticAction, endpoint: 'POST generateContent',
+        method: 'POST', message: 'candidates=${tryModels.length}');
 
     Map<String, dynamic>? lastFail;
     for (final model in tryModels) {
@@ -13153,7 +13318,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       if (r['ok'] == true) return r;
       lastFail = r;
       final code = '${r['code']}';
-      // فقط برای مدل ناموجود سراغ بعدی برو
+      // فقط 404 مدل → مدل بعدی؛ ۴۰۳/شبکه/کلید را تکرار نکن
       if (code != 'model' && code != 'http_404') {
         break;
       }
@@ -13187,11 +13352,41 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         ? (listRes['models'] as List).map((e) => '$e').toList()
         : <String>[];
 
+    // اگر list با ۴۰۳/شبکه شکست خورد، generateContent کور امتحان نشود
+    final listCode = '${listRes['code'] ?? ''}';
+    if (listRes['ok'] != true &&
+        (listCode == 'forbidden' ||
+            listCode == 'network_gateway' ||
+            listCode == 'network' ||
+            listCode == 'invalid')) {
+      final metaEarly = await _geminiLoadMeta();
+      final keysEarly = (metaEarly['keys'] is List)
+          ? List<Map<String, dynamic>>.from(
+              (metaEarly['keys'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+            )
+          : <Map<String, dynamic>>[];
+      final profileEarly = {
+        'id': id,
+        'name': displayName.trim().isEmpty ? 'کلید ${keysEarly.length + 1}' : displayName.trim(),
+        'status': 'error',
+        'modelsListed': <String>[],
+        'modelsOk': <String>[],
+        'activeModel': null,
+        'lastTestAt': DateTime.now().toIso8601String(),
+        'lastError': '${listRes['msg']}',
+      };
+      keysEarly.add(profileEarly);
+      metaEarly['keys'] = keysEarly;
+      metaEarly['activeId'] = id;
+      await _geminiSaveMeta(metaEarly);
+      return {'ok': false, 'msg': '${listRes['msg']}', 'profile': profileEarly};
+    }
+
     List<String> probeTargets = listed;
-    if (probeTargets.isEmpty) {
+    // فقط وقتی list موفق است مدل‌های list مبنا هستند؛ fallback فقط اگر list خالی ولی 200 بود
+    if (probeTargets.isEmpty && listRes['ok'] == true) {
       probeTargets = List<String>.from(_kGeminiModelFallback);
     }
-    // اولویت flash
     probeTargets.sort((a, b) {
       int score(String s) {
         final l = s.toLowerCase();
@@ -13203,7 +13398,9 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       return score(a).compareTo(score(b));
     });
 
-    final probe = await _geminiProbeModels(key, probeTargets);
+    final probe = probeTargets.isEmpty
+        ? {'okModels': <String>[], 'failed': <Map<String, String>>[]}
+        : await _geminiProbeModels(key, probeTargets);
     final okModels = (probe['okModels'] is List)
         ? (probe['okModels'] as List).map((e) => '$e').toList()
         : <String>[];

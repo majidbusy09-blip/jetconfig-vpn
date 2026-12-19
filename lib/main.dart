@@ -12976,7 +12976,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     }
     // سبک استاندارد Developer API: key در query (همان الگوی رایج کلاینت‌های موفق)
     final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models').replace(
-      queryParameters: {'pageSize': '100'},
+      queryParameters: {'key': key, 'pageSize': '100'},
     );
     final epLabel = 'GET /v1beta/models';
     _geminiApiLog('list_models_started', action: 'discover', endpoint: epLabel, method: 'GET');
@@ -13156,7 +13156,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     });
     final uri = Uri.parse(
       'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
-    );
+    ).replace(queryParameters: {'key': key});
     final epLabel = 'POST /v1beta/models/$model:generateContent';
     try {
       final res = await http

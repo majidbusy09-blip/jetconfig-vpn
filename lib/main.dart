@@ -29,8 +29,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.36';
-const int appVersionCode = 336;
+const String appVersion = 'v2.6.37';
+const int appVersionCode = 337;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -551,22 +551,21 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       final nowBg = DateTime.now().millisecondsSinceEpoch;
       if (nowBg < _backgroundGraceUntilMs || nowBg < _resumeGraceUntilMs) {
         _connLog('status drop ignored (bg/resume grace) $nextRaw');
-        // UI را به «قطع کامل» نبر — فقط verify را موقتاً کم‌رنگ نگه دار
-        if (mounted && !_isRecovering) {
-          setState(() {
-            // متصل بمان از نظر intent؛ verified را false نکن اگر قبلاً true بود مگر واقعاً disc
-            if (_statusMeansDisconnected(nextRaw)) {
-              isConnecting = true;
-            }
-          });
-        }
+        // در سوئیچ اپ UI را قطع/وصل نکن — هسته ممکن است لحظه‌ای گزارش ناپایدار بدهد
+        return;
+      }
+      // اگر intent هنوز وصل است و هسته دوباره CONNECTED شد، UI را قرمز نکن
+      if (_userWantsConnected && _statusMeansConnected(nextRaw)) {
         return;
       }
       if (mounted) {
         setState(() {
-          _connectionVerified = false;
-          isConnecting = true;
-          activePing = -1;
+          // فقط وقتی واقعاً از CONNECTED خارج شده‌ایم
+          if (!_statusMeansConnected(nextRaw)) {
+            _connectionVerified = false;
+            isConnecting = true;
+            activePing = -1;
+          }
         });
       }
       Future(() async {
@@ -2053,15 +2052,51 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     debugPrint('verifyLiveConnection failed delay=$delay silent=$silent');
 
     if (silent) {
-      // برگشت به اپ: بدون پینگ موفق، اتصال را تأییدشده نشان نده و هسته را stop نکن.
+      // برگشت به اپ: هسته را stop نکن. اگر هنوز CONNECTED است UI را قطع نشان نده.
+      final coreStill = _statusMeansConnected(v2rayStatus.state);
       if (mounted) {
         setState(() {
-          _connectionVerified = false;
-          isConnecting = false;
-          activePing = -1;
+          if (coreStill && _userWantsConnected && !_uiForceDisconnected) {
+            // نمایش وصل بماند؛ پینگ را فعلاً نگه دار یا ناشناس
+            _connectionVerified = true;
+            isConnecting = false;
+            // activePing را صفر نکن مگر نامعتبر بود
+          } else {
+            _connectionVerified = false;
+            isConnecting = false;
+            activePing = -1;
+          }
         });
       }
       return;
+    }
+
+    // یک بار دیگر با تأخیر کوتاه امتحان کن (اولین وصل گاهی delay=-1 لحظه‌ای می‌دهد)
+    _connLog('verify FAIL delay=$delay — soft retry');
+    await Future.delayed(const Duration(milliseconds: 900));
+    if (!mounted || gen != _verifyGen || !_userWantsConnected) return;
+    if (_uiForceDisconnected || _weInitiatedStop) return;
+    if (_statusMeansConnected(v2rayStatus.state)) {
+      try {
+        final d2 = await flutterV2ray
+            .getConnectedServerDelay()
+            .timeout(const Duration(milliseconds: 4500));
+        if (d2 is int && d2 >= 0 && d2 <= 15000) {
+          if (mounted) {
+            setState(() {
+              _connectionVerified = true;
+              isConnecting = false;
+              _uiForceDisconnected = false;
+              activePing = d2;
+            });
+          }
+          _connLog('verify soft-retry OK d=$d2');
+          if (connectionModeSmart && _userWantsConnected && !_isRecovering) {
+            _startHealthWatch(slow: false);
+          }
+          return;
+        }
+      } catch (_) {}
     }
 
     // اتصال تازه برقرار نشد — intent را فقط اگر هوشمند نیست باطل کن
@@ -4498,10 +4533,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       if (_statusMeansConnected(v2rayStatus.state)) {
         if (mounted) {
           setState(() {
-            isConnecting = true;
-            _connectionVerified = false;
+            // نمایش وصل پایدار؛ verify بی‌صدا فقط پینگ را تازه می‌کند
+            isConnecting = false;
+            _connectionVerified = true;
             _uiForceDisconnected = false;
-            activePing = -1;
           });
         }
         await _verifyLiveConnection(silent: true);
@@ -4652,18 +4687,18 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
       }
 
       if (_statusMeansConnected(st)) {
+        // هسته وصل است — دکمه را قطع/وصل نکن؛ فقط پینگ را بی‌صدا تازه کن
         if (mounted) {
           setState(() {
             _uiForceDisconnected = false;
-            _connectionVerified = false;
-            isConnecting = true;
-            activePing = -1;
+            _connectionVerified = true;
+            isConnecting = false;
           });
         }
         await _verifyLiveConnection(silent: true);
         if (!mounted || !_userWantsConnected || _weInitiatedStop) return;
-        if (connectionModeSmart && !_connectionVerified) {
-          _startHealthWatch(slow: true);
+        if (connectionModeSmart && _userWantsConnected) {
+          _startHealthWatch(slow: false);
         }
       }
     } catch (e) {
@@ -13058,7 +13093,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     }
     // سبک استاندارد Developer API: key در query (همان الگوی رایج کلاینت‌های موفق)
     final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models').replace(
-      queryParameters: {'key': key, 'pageSize': '100'},
+      queryParameters: {'pageSize': '100'},
     );
     final epLabel = 'GET /v1beta/models';
     _geminiApiLog('list_models_started', action: 'discover', endpoint: epLabel, method: 'GET',
@@ -13236,7 +13271,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     });
     final uri = Uri.parse(
       'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
-    ).replace(queryParameters: {'key': key});
+    );
     final epLabel = 'POST /v1beta/models/$model:generateContent';
     try {
       final res = await _geminiHttpPost(

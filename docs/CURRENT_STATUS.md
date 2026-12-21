@@ -463,5 +463,5 @@ The project/repository task namespace scan now owns both `os.scandir` iterators 
 ## Latest JET VPN application source fingerprint — 2026-12-21
 
 - App source/version: `lib/main.dart` blob `a75cf47195e69822855b7ef4a87a508d71d5d571`; JET VPN `2.6.39+339`.
-- Source metrics: 678,925 UTF-8 bytes / 643,679 Unicode code points / 15,924 lines.
+- Source metrics: 15,924 lines / 678,925 UTF-8 bytes / 643,679 Unicode code points.
 - Validation source: PR #229 head; test APK validation run #883 succeeded. Public release remains subject to required checks and merge.

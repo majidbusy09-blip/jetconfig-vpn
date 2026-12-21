@@ -29,8 +29,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.37';
-const int appVersionCode = 337;
+const String appVersion = 'v2.6.38';
+const int appVersionCode = 338;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -5387,39 +5387,93 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     });
   }
 
+  /// نام و رمز برای API اعلان — از حافظه نشست یا پروفایل فعال
+  (String, String)? _notifCredentials() {
+    final u = (savedUser ?? userData?['username']?.toString() ?? '').trim();
+    final pw = (savedPass ?? '').trim();
+    if (u.isNotEmpty && pw.isNotEmpty) return (u, pw);
+    // پروفایل فعال
+    try {
+      for (final p in profiles) {
+        final cu = '${p['username'] ?? p['config_username'] ?? ''}'.trim();
+        final cp = '${p['password'] ?? ''}'.trim();
+        if (cu.isNotEmpty && cp.isNotEmpty) {
+          if (savedUser == null || cu.toLowerCase() == (savedUser ?? '').toLowerCase()) {
+            return (cu, cp);
+          }
+        }
+      }
+      for (final p in profiles) {
+        final cu = '${p['username'] ?? p['config_username'] ?? ''}'.trim();
+        final cp = '${p['password'] ?? ''}'.trim();
+        if (cu.isNotEmpty && cp.isNotEmpty) return (cu, cp);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<void> _fetchAppNotifications({bool silent = true}) async {
-    if (savedUser == null || savedPass == null) return;
+    final cred = _notifCredentials();
+    if (cred == null) {
+      if (!silent && mounted) {
+        _showToast('برای دیدن اعلان‌ها وارد حساب jetvpn شوید', isError: true);
+      }
+      return;
+    }
+    final username = cred.$1;
+    final password = cred.$2;
     if (_dismissedNotifIds.isEmpty) {
       await _loadDismissedNotifs();
     }
     try {
       final res = await http.post(
         Uri.parse('https://majid6064.ir/app_notifications_api.php'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'action': 'list', 'username': savedUser, 'password': savedPass}),
-      ).timeout(const Duration(seconds: 12));
-      if (res.statusCode != 200) return;
-      final data = jsonDecode(res.body);
-      if (data is! Map || data['ok'] != true) return;
+        headers: {'Content-Type': 'application/json; charset=utf-8', 'Accept': 'application/json'},
+        body: jsonEncode({'action': 'list', 'username': username, 'password': password}),
+      ).timeout(const Duration(seconds: 15));
+      Map<String, dynamic>? data;
+      try {
+        final d = jsonDecode(res.body);
+        if (d is Map) data = Map<String, dynamic>.from(d);
+      } catch (_) {}
+      if (res.statusCode == 401 || (data != null && data['ok'] != true && '${data['msg']}' == 'auth_failed')) {
+        if (!silent && mounted) {
+          _showToast('احراز هویت اعلان ناموفق — دوباره وارد حساب شوید', isError: true);
+        }
+        return;
+      }
+      if (res.statusCode != 200 || data == null || data['ok'] != true) {
+        if (!silent && mounted) {
+          _showToast('دریافت اعلان‌ها ناموفق', isError: true);
+        }
+        return;
+      }
       var list = (data['items'] is List)
-          ? List<Map<String, dynamic>>.from((data['items'] as List).map((e) => Map<String, dynamic>.from(e as Map)))
+          ? List<Map<String, dynamic>>.from(
+              (data['items'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+            )
           : <Map<String, dynamic>>[];
       list = list.where((e) => !_dismissedNotifIds.contains('${e['id']}')).toList();
       final unread = list
-          .where((e) => e['read'] != true && e['read'] != 1 && e['read'] != '1')
+          .where((e) => e['read'] != true && e['read'] != 1 && e['read'] != '1' && e['read'] != true)
           .length;
+      // سرور ممکن است unread جدا بفرستد
+      final serverUnread = data['unread'];
+      final unreadCount = serverUnread is int ? serverUnread : unread;
       if (!mounted) return;
       setState(() {
         _appNotifs = list;
-        _notifUnread = unread;
+        _notifUnread = unreadCount;
       });
     } catch (_) {
-      if (!silent) _showToast('دریافت اعلان‌ها ناموفق', isError: true);
+      if (!silent && mounted) {
+        _showToast('دریافت اعلان‌ها ناموفق', isError: true);
+      }
     }
   }
 
   Future<void> _openNotificationsCenter() async {
-    await _fetchAppNotifications(silent: true);
+    await _fetchAppNotifications(silent: false);
     if (!mounted) return;
     final t = ui;
     await showModalBottomSheet(
@@ -11074,7 +11128,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         IconButton(
           tooltip: 'اعلان‌ها',
           visualDensity: VisualDensity.compact,
-          onPressed: (savedUser == null) ? null : _openNotificationsCenter,
+          onPressed: _openNotificationsCenter,
           icon: Stack(
             clipBehavior: Clip.none,
             children: [
@@ -12996,43 +13050,58 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         }
       }
     }
-    // خلاصه پلن‌های فروشگاه (بدون داده پرداخت)
+    // خلاصه پلن‌های فروشگاه با همان فیلدهای واقعی UI فروشگاه
     try {
       final planLines = <String>[];
-      for (final p in _shopFeaturedPlans.take(6)) {
-        final title = '${p['title'] ?? p['name'] ?? ''}';
-        final price = '${p['price'] ?? p['amount'] ?? ''}';
-        final vol = '${p['volume'] ?? p['traffic'] ?? p['data'] ?? ''}';
-        final days = '${p['days'] ?? p['duration'] ?? ''}';
-        if (title.isEmpty) continue;
-        planLines.add('- $title | قیمت: $price | حجم: $vol | مدت: $days');
+      void addPlan(Map p, {String? group}) {
+        final title = '${p['title'] ?? p['name'] ?? p['plan_key'] ?? ''}'.trim();
+        if (title.isEmpty) return;
+        final priceInt = _planPriceInt(p);
+        final priceTxt = priceInt != null
+            ? '$priceInt تومان'
+            : '${p['price_fmt'] ?? p['price'] ?? '—'}';
+        final vol = _planVolText(p);
+        final days = _planDaysText(p);
+        final badge = _planBadgeFromServer(p);
+        final g = (group != null && group.isNotEmpty) ? ' | دسته: $group' : '';
+        final b = badge.isNotEmpty ? ' | $badge' : '';
+        planLines.add('- $title | قیمت: $priceTxt | حجم: $vol | مدت: $days$b$g');
       }
-      if (_shopGroups.isNotEmpty) {
-        for (final g in _shopGroups.take(4)) {
-          final gt = '${g['title'] ?? g['cat'] ?? ''}';
-          if (gt.isEmpty) continue;
-          planLines.add('دسته: $gt');
-          final plans = g['plans'];
-          if (plans is List) {
-            for (final p in plans.take(3)) {
-              if (p is! Map) continue;
-              final title = '${p['title'] ?? p['name'] ?? ''}';
-              final price = '${p['price'] ?? p['amount'] ?? ''}';
-              if (title.isNotEmpty) planLines.add('  • $title ($price)');
-            }
-          }
+
+      for (final p in _shopFeaturedPlans) {
+        if (p is Map) addPlan(Map<String, dynamic>.from(p), group: '${p['_group'] ?? 'پیشنهادی'}');
+      }
+      for (final g in _shopGroups) {
+        if (g is! Map) continue;
+        final gt = '${g['title'] ?? g['cat'] ?? ''}';
+        final plans = g['plans'];
+        if (plans is! List) continue;
+        for (final p in plans) {
+          if (p is Map) addPlan(Map<String, dynamic>.from(p), group: gt);
         }
       }
-      if (planLines.isNotEmpty) {
-        buf.writeln('پلن‌های فعلی فروشگاه (ممکن است تغییر کند):');
-        for (final line in planLines.take(12)) {
+      // یکتا کردن خطوط تکراری
+      final seen = <String>{};
+      final unique = <String>[];
+      for (final line in planLines) {
+        if (seen.add(line)) unique.add(line);
+      }
+      if (unique.isNotEmpty) {
+        buf.writeln('=== فهرست پلن‌ها و قیمت‌های فعلی اپ (منبع معتبر) ===');
+        for (final line in unique.take(40)) {
           buf.writeln(line);
         }
+        buf.writeln('=== پایان فهرست پلن‌ها ===');
+      } else {
+        buf.writeln('فهرست پلن‌ها هنوز روی دستگاه بارگذاری نشده است.');
       }
     } catch (_) {}
-    buf.writeln('قوانین پاسخ: فارسی، کامل و کاربردی. هرگز درخواست کانفیگ خام، رمز، کلید API یا اطلاعات پرداخت نکن.');
-    buf.writeln('اگر داده کافی نیست بگو. پیشنهاد اتصال را به‌صورت توصیه متنی بده؛ دستور اجرای اتصال نده.');
-    buf.writeln('درباره پلن‌ها فقط بر اساس فهرست بالا جواب بده و بگو قیمت‌ها ممکن است در فروشگاه به‌روز شده باشد.');
+    buf.writeln('قوانین پاسخ:');
+    buf.writeln('- فارسی، کامل و کاربردی بنویس.');
+    buf.writeln('- اگر کاربر درباره اشتراک، پلن، قیمت، حجم یا مدت پرسید، حتماً از «فهرست پلن‌ها و قیمت‌های فعلی» بالا عدد و نام بده؛ فقط نگو برو فروشگاه.');
+    buf.writeln('- می‌توانی بگویی جزئیات خرید در تب فروشگاه است، ولی خود قیمت و مشخصات را از فهرست بالا اعلام کن.');
+    buf.writeln('- هرگز کانفیگ خام، رمز، کلید API یا اطلاعات پرداخت نخواه.');
+    buf.writeln('- پیشنهاد اتصال را فقط توصیه‌ای بده؛ دستور اجرای اتصال نده.');
     return buf.toString();
   }
 
@@ -13379,6 +13448,12 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     String diagnosticAction = 'chat',
     String? preferredModel,
   }) async {
+    // قبل از پاسخ، پلن‌ها را در صورت نیاز تازه کن تا قیمت‌ها در context باشند
+    try {
+      if (!_shopPlansLoaded && _activeConfigSource != 'local_config') {
+        await _ensureShopData();
+      }
+    } catch (_) {}
     final meta = await _geminiEnsureMigrated();
     final activeId = meta['activeId']?.toString();
     List<String> tryModels = [];

@@ -29,8 +29,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.39';
-const int appVersionCode = 339;
+const String appVersion = 'v2.6.40';
+const int appVersionCode = 340;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -4467,19 +4467,23 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
   
 
-  /// برچسب اشتراک حساب JET فعال را از فهرست پروفایل‌های ذخیره‌شده برمی‌گرداند.
-  /// اگر برچسب سفارشی وجود نداشته باشد، نام کاربری مبنای نمایش است.
+  /// برچسب اشتراک حساب JET فعال (پروفایل ذخیره‌شده).
+  /// اگر برچسب با نام کاربری فرق داشته باشد: «برچسب · نام‌کاربری»
   String _activeSubscriptionLabel() {
     final username = (savedUser ?? '').trim();
-    if (username.isEmpty) return 'اشتراک فعال';
-
-    for (final profile in profiles) {
-      if ((profile['username'] ?? '').trim() == username) {
-        final label = (profile['label'] ?? '').trim();
+    if (username.isEmpty) return 'اشتراک انتخاب‌شده';
+    try {
+      for (final profile in profiles) {
+        final cu = '${profile['username'] ?? ''}'.trim();
+        if (cu.toLowerCase() != username.toLowerCase()) continue;
+        final label = '${profile['label'] ?? ''}'.trim();
+        if (label.isNotEmpty && label.toLowerCase() != username.toLowerCase()) {
+          return '$label · $username';
+        }
         if (label.isNotEmpty) return label;
         break;
       }
-    }
+    } catch (_) {}
     return username;
   }
 
@@ -5273,8 +5277,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                         ] else ...[
                           Text(
                             needRenew
-                                ? 'حجم یا زمان این سرویس رو به اتمام است. تمدید روی همین سرویس اعمال می‌شود.'
-                                : 'می‌توانید همین سرویس را تمدید کنید یا از تب خرید بسته دیگری بگیرید.',
+                                ? 'حجم یا زمان «${_activeSubscriptionLabel()}» رو به اتمام است. تمدید فقط روی همین اشتراک اعمال می‌شود.'
+                                : 'می‌توانید «${_activeSubscriptionLabel()}» را تمدید کنید یا از تب خرید بسته دیگری بگیرید.',
                             style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.35),
                           ),
                           if (profiles.length > 1) ...[
@@ -5288,7 +5292,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                 border: Border.all(color: Colors.white12),
                               ),
                               child: Text(
-                                'چند اشتراک ذخیره دارید. تمدید روی حساب فعلی (${savedUser ?? "—"}) است. برای تمدید دیگری اول از «اشتراک‌ها» همان را فعال کنید.',
+                                'چند اشتراک ذخیره دارید. تمدید فقط روی «${_activeSubscriptionLabel()}» اعمال می‌شود. برای تمدید دیگری اول از «اشتراک‌ها» همان را فعال کنید.',
                                 style: TextStyle(color: t.muted, fontSize: 11.5, height: 1.35),
                               ),
                             ),
@@ -7427,7 +7431,12 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             children: [
               detail('باقی‌مانده', _getDisplayRemaining(), Icons.pie_chart_outline_rounded, t.success),
               Container(width: 1, height: 32, color: Colors.white12),
-              detail('کل حجم', _getDisplayTotal(), Icons.data_usage_rounded, t.accent),
+              detail(
+                (cycleKnownFlag ? 'حجم دوره' : 'کل حجم'),
+                _getDisplayTotal(),
+                Icons.data_usage_rounded,
+                t.accent,
+              ),
               Container(width: 1, height: 32, color: Colors.white12),
               detail('اعتبار', _getDisplayExpire(), Icons.schedule_rounded, Colors.amberAccent),
             ],
@@ -9284,8 +9293,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                 _buildDashboardActionTile(
                   title: 'تمدید اشتراک',
                   subtitle: needRenew
-                      ? 'سرویس رو به اتمام — تمدید روی همین اشتراک'
-                      : 'تمدید روی سرویس فعلی · جدا از خرید جدید',
+                      ? '«${_activeSubscriptionLabel()}» رو به اتمام — تمدید همین اشتراک'
+                      : 'تمدید «${_activeSubscriptionLabel()}» · جدا از خرید جدید',
                   icon: Icons.autorenew_rounded,
                   color: const Color(0xFF00C853),
                   onTap: isLoading ? null : _shopRenewTap,
@@ -13753,7 +13762,11 @@ ${diag['text']}""";
     // مدل‌های تصویری/امبدینگ برای چت متنی مناسب نیستند
     probeTargets = probeTargets.where((s) {
       final l = s.toLowerCase();
-      return !l.contains('image') && !l.contains('embed') && !l.contains('tts') && !l.contains('live');
+      return !l.contains('image') &&
+          !l.contains('embed') &&
+          !l.contains('tts') &&
+          !l.contains('live') &&
+          !l.contains('omni');
     }).toList();
     probeTargets.sort((a, b) {
       int score(String s) {

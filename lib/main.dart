@@ -4467,6 +4467,22 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
 
   
 
+  /// برچسب اشتراک حساب JET فعال را از فهرست پروفایل‌های ذخیره‌شده برمی‌گرداند.
+  /// اگر برچسب سفارشی وجود نداشته باشد، نام کاربری مبنای نمایش است.
+  String _activeSubscriptionLabel() {
+    final username = (savedUser ?? '').trim();
+    if (username.isEmpty) return 'اشتراک فعال';
+
+    for (final profile in profiles) {
+      if ((profile['username'] ?? '').trim() == username) {
+        final label = (profile['label'] ?? '').trim();
+        if (label.isNotEmpty) return label;
+        break;
+      }
+    }
+    return username;
+  }
+
   Future<void> _restorePendingPayToken() async {
     try {
       final prefs = await SharedPreferences.getInstance();

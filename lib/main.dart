@@ -13482,10 +13482,10 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     var systemCtx = _geminiSafeContext(suggestion);
     try {
       final diag = await _aiDiagnoseFromLog();
-      systemCtx = '$systemCtx
+      systemCtx = """$systemCtx
 
 وضعیت تشخیص اتصال:
-${diag['text']}';
+${diag['text']}""";
     } catch (_) {}
     final bodyStr = json.encode({
       'contents': [

@@ -8995,8 +8995,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                           BoxShadow(color: const Color(0xFF00C853).withOpacity(0.35), blurRadius: 14, offset: const Offset(0, 5)),
                         ],
                       ),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                         child: Row(
                           children: [
                             Icon(Icons.autorenew_rounded, color: Colors.white, size: 28),

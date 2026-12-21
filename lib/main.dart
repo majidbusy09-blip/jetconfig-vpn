@@ -29,8 +29,8 @@ void main() {
 // مشخصات نسخه (نمایش داخل اپ) — با هر ریلیز با pubspec هماهنگ کن
 // مثال: pubspec 2.2.8+222 → همین دو مقدار را هم‌خوان نگه دار
 // در کامنت از شکل appVersion = '...' استفاده نکن (ورک‌فلو گیت‌هاب آن را اشتباه می‌خواند)
-const String appVersion = 'v2.6.37';
-const int appVersionCode = 337;
+const String appVersion = 'v2.6.39';
+const int appVersionCode = 339;
 /// کانال بسته‌بندی: با --dart-define=APK_CHANNEL=arm64|universal|arm32 در بیلد ست می‌شود
 const String apkChannel = String.fromEnvironment('APK_CHANNEL', defaultValue: 'arm64');
 const String appUpdateMetaUrl = 'https://majid6064.ir/app_version.json';
@@ -4989,12 +4989,15 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
           child: AlertDialog(
             backgroundColor: t.sheet,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            title: const Text('تمدید اشتراک فعلی', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-            content: const Text(
-              'شما در حال تمدید همان اشتراک فعال خود هستید.\n\n'
-              'بسته انتخابی روی سرویس فعلی اعمال می‌شود و طبق قوانین سرور، حجم/زمان باقی‌مانده حفظ می‌گردد.\n\n'
+            title: Text('تمدید اشتراک', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            content: Text(
+              'شما در حال تمدید این اشتراک هستید:\n\n'
+              '«${_activeSubscriptionLabel()}»\n'
+              'نام کاربری سرویس: ${savedUser ?? "—"}\n\n'
+              'بسته انتخابی فقط روی همین سرویس اعمال می‌شود و طبق قوانین سرور، حجم/زمان باقی‌مانده حفظ می‌گردد.\n\n'
+              'اگر اشتراک دیگری مدنظرتان است، اول از «اشتراک‌ها» همان را فعال کنید.\n'
               'اگر نوع سرویس دیگری می‌خواهید، از «خرید اشتراک جدید» استفاده کنید.',
-              style: TextStyle(color: Colors.white70, height: 1.45, fontSize: 13.5),
+              style: const TextStyle(color: Colors.white70, height: 1.45, fontSize: 13.5),
             ),
             actions: [
               TextButton(
@@ -5055,12 +5058,12 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                   height: MediaQuery.of(ctx).size.height * 0.55,
                   child: Column(
                     children: [
-                      const Text('تمدید اشتراک فعلی — انتخاب بسته', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15.5)),
+                      Text('تمدید «${_activeSubscriptionLabel()}» — انتخاب بسته', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15.5)),
                       const SizedBox(height: 6),
                       Text(
                         hint.isNotEmpty
                             ? hint
-                            : 'فقط بسته‌های هم‌نوع با اشتراک فعلی نمایش داده می‌شوند.\nانتخاب شما روی همان سرویس فعلی اعمال می‌شود.',
+                            : 'فقط بسته‌های هم‌نوع با «${_activeSubscriptionLabel()}» (${savedUser ?? ""}) نمایش داده می‌شوند.\nانتخاب شما فقط روی همین سرویس اعمال می‌شود.',
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: Colors.white54, fontSize: 12, height: 1.35),
                       ),
@@ -5387,39 +5390,93 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     });
   }
 
+  /// نام و رمز برای API اعلان — از حافظه نشست یا پروفایل فعال
+  (String, String)? _notifCredentials() {
+    final u = (savedUser ?? userData?['username']?.toString() ?? '').trim();
+    final pw = (savedPass ?? '').trim();
+    if (u.isNotEmpty && pw.isNotEmpty) return (u, pw);
+    // پروفایل فعال
+    try {
+      for (final p in profiles) {
+        final cu = '${p['username'] ?? p['config_username'] ?? ''}'.trim();
+        final cp = '${p['password'] ?? ''}'.trim();
+        if (cu.isNotEmpty && cp.isNotEmpty) {
+          if (savedUser == null || cu.toLowerCase() == (savedUser ?? '').toLowerCase()) {
+            return (cu, cp);
+          }
+        }
+      }
+      for (final p in profiles) {
+        final cu = '${p['username'] ?? p['config_username'] ?? ''}'.trim();
+        final cp = '${p['password'] ?? ''}'.trim();
+        if (cu.isNotEmpty && cp.isNotEmpty) return (cu, cp);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<void> _fetchAppNotifications({bool silent = true}) async {
-    if (savedUser == null || savedPass == null) return;
+    final cred = _notifCredentials();
+    if (cred == null) {
+      if (!silent && mounted) {
+        _showToast('برای دیدن اعلان‌ها وارد حساب jetvpn شوید', isError: true);
+      }
+      return;
+    }
+    final username = cred.$1;
+    final password = cred.$2;
     if (_dismissedNotifIds.isEmpty) {
       await _loadDismissedNotifs();
     }
     try {
       final res = await http.post(
         Uri.parse('https://majid6064.ir/app_notifications_api.php'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'action': 'list', 'username': savedUser, 'password': savedPass}),
-      ).timeout(const Duration(seconds: 12));
-      if (res.statusCode != 200) return;
-      final data = jsonDecode(res.body);
-      if (data is! Map || data['ok'] != true) return;
+        headers: {'Content-Type': 'application/json; charset=utf-8', 'Accept': 'application/json'},
+        body: jsonEncode({'action': 'list', 'username': username, 'password': password}),
+      ).timeout(const Duration(seconds: 15));
+      Map<String, dynamic>? data;
+      try {
+        final d = jsonDecode(res.body);
+        if (d is Map) data = Map<String, dynamic>.from(d);
+      } catch (_) {}
+      if (res.statusCode == 401 || (data != null && data['ok'] != true && '${data['msg']}' == 'auth_failed')) {
+        if (!silent && mounted) {
+          _showToast('احراز هویت اعلان ناموفق — دوباره وارد حساب شوید', isError: true);
+        }
+        return;
+      }
+      if (res.statusCode != 200 || data == null || data['ok'] != true) {
+        if (!silent && mounted) {
+          _showToast('دریافت اعلان‌ها ناموفق', isError: true);
+        }
+        return;
+      }
       var list = (data['items'] is List)
-          ? List<Map<String, dynamic>>.from((data['items'] as List).map((e) => Map<String, dynamic>.from(e as Map)))
+          ? List<Map<String, dynamic>>.from(
+              (data['items'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+            )
           : <Map<String, dynamic>>[];
       list = list.where((e) => !_dismissedNotifIds.contains('${e['id']}')).toList();
       final unread = list
-          .where((e) => e['read'] != true && e['read'] != 1 && e['read'] != '1')
+          .where((e) => e['read'] != true && e['read'] != 1 && e['read'] != '1' && e['read'] != true)
           .length;
+      // سرور ممکن است unread جدا بفرستد
+      final serverUnread = data['unread'];
+      final unreadCount = serverUnread is int ? serverUnread : unread;
       if (!mounted) return;
       setState(() {
         _appNotifs = list;
-        _notifUnread = unread;
+        _notifUnread = unreadCount;
       });
     } catch (_) {
-      if (!silent) _showToast('دریافت اعلان‌ها ناموفق', isError: true);
+      if (!silent && mounted) {
+        _showToast('دریافت اعلان‌ها ناموفق', isError: true);
+      }
     }
   }
 
   Future<void> _openNotificationsCenter() async {
-    await _fetchAppNotifications(silent: true);
+    await _fetchAppNotifications(silent: false);
     if (!mounted) return;
     final t = ui;
     await showModalBottomSheet(
@@ -5775,6 +5832,13 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     final u = savedUser;
     final pw = savedPass;
     if (u == null || pw == null) return;
+    // قفل روی حساب فعال — تمدید/خرید فقط برای همین نام کاربری
+    final lockedUser = u.trim();
+    final lockedPass = pw;
+    final lockedLabel = _activeSubscriptionLabel();
+    if (actionType == 'renew' && mounted) {
+      _showToast('تمدید برای «$lockedLabel»');
+    }
     if (mounted) setState(() => isLoading = true);
     try {
       final res = await http
@@ -5783,8 +5847,8 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             headers: {'Content-Type': 'application/x-www-form-urlencoded'},
             body: {
               'action': 'create_invoice',
-              'username': u,
-              'password': pw,
+              'username': lockedUser,
+              'password': lockedPass,
               'plan_key': planKey,
               'action_type': actionType,
             },
@@ -5810,11 +5874,11 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
             child: AlertDialog(
               backgroundColor: const Color(0xFF131B2E),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              title: Text(isRenew ? 'تأیید تمدید اشتراک' : (isAdd ? 'سرویس اضافه' : 'فاکتور خرید آماده است'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              title: Text(isRenew ? 'تأیید تمدید «${_activeSubscriptionLabel()}»' : (isAdd ? 'سرویس اضافه' : 'فاکتور خرید آماده است'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
               content: Text(
                 (isRenew
-                        ? 'این فاکتور برای تمدید اشتراک فعلی شماست.\nحجم/زمان باقی‌مانده طبق قوانین سرور حفظ می‌شود.\n\n'
-                        : '') +
+                        ? 'این فاکتور فقط برای تمدید این اشتراک است:\n«${_activeSubscriptionLabel()}»\nنام کاربری: $u\n\nحجم/زمان باقی‌مانده طبق قوانین سرور حفظ می‌شود.\n\n'
+                        : 'خرید برای حساب: $u\n\n') +
                     'مبلغ قابل پرداخت: $price تومان\n'
                     '${discNote.isNotEmpty ? "$discNote\n\n" : "\n"}'
                     '${addNote.isNotEmpty ? "$addNote\n\n" : ""}'
@@ -8925,7 +8989,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text('تمدید اشتراک فعلی',
+                                  Text('تمدید ${_activeSubscriptionLabel()}',
                                       style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15.5)),
                                   SizedBox(height: 3),
                                   Text('حجم یا زمان رو به اتمام است — همین سرویس را تمدید کنید',
@@ -9202,7 +9266,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
               if (canShop && hasActive && userData?['is_test_service'] != true) ...[
                 const SizedBox(height: 12),
                 _buildDashboardActionTile(
-                  title: 'تمدید اشتراک فعلی',
+                  title: 'تمدید اشتراک',
                   subtitle: needRenew
                       ? 'سرویس رو به اتمام — تمدید روی همین اشتراک'
                       : 'تمدید روی سرویس فعلی · جدا از خرید جدید',
@@ -11074,7 +11138,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         IconButton(
           tooltip: 'اعلان‌ها',
           visualDensity: VisualDensity.compact,
-          onPressed: (savedUser == null) ? null : _openNotificationsCenter,
+          onPressed: _openNotificationsCenter,
           icon: Stack(
             clipBehavior: Clip.none,
             children: [
@@ -12793,6 +12857,148 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     };
   }
 
+
+  /// تشخیص ساده از لاگ محلی اتصال (فاز B)
+  Future<Map<String, dynamic>> _aiDiagnoseFromLog() async {
+    final events = await _aiReadLogForActiveSource();
+    final recent = events.length > 40 ? events.sublist(events.length - 40) : events;
+    int linkDrop = 0, connOk = 0, connFail = 0, timeout = 0, recoveryOk = 0, recoveryFail = 0, userDisc = 0;
+    final serversFail = <String, int>{};
+    final serversOk = <String, int>{};
+    for (final e in recent) {
+      final type = '${e['type'] ?? ''}';
+      final server = '${e['server'] ?? ''}';
+      switch (type) {
+        case 'link_drop':
+          linkDrop++;
+          if (server.isNotEmpty) serversFail[server] = (serversFail[server] ?? 0) + 1;
+          break;
+        case 'connect_ok':
+        case 'recovery_ok':
+          if (type == 'connect_ok') connOk++;
+          if (type == 'recovery_ok') recoveryOk++;
+          if (server.isNotEmpty) serversOk[server] = (serversOk[server] ?? 0) + 1;
+          break;
+        case 'connect_fail':
+        case 'connect_timeout':
+          if (type == 'connect_timeout') timeout++;
+          else connFail++;
+          if (server.isNotEmpty) serversFail[server] = (serversFail[server] ?? 0) + 1;
+          break;
+        case 'recovery_fail':
+          recoveryFail++;
+          break;
+        case 'disconnect_user':
+          userDisc++;
+          break;
+      }
+    }
+    final issues = <String>[];
+    final actions = <String>[];
+    if (linkDrop >= 2) {
+      issues.add('قطع ناخواسته چندباره ($linkDrop بار در سوابق اخیر).');
+      actions.addAll(['apply_best', 'refresh_sub', 'smart_mode']);
+    }
+    if (connFail + timeout >= 2) {
+      issues.add('اتصال ناموفق یا Timeout چندبار ($connFail fail / $timeout timeout).');
+      actions.addAll(['apply_best', 'refresh_sub']);
+    }
+    if (recoveryFail > recoveryOk && recoveryFail >= 1) {
+      issues.add('بازیابی خودکار بیشتر از موفقیت شکست خورده.');
+      actions.add('manual_server');
+    }
+    if (!_isVpnConnected && _userWantsConnected) {
+      issues.add('قصد اتصال هست اما وضعیت فعلی قطع است.');
+      actions.addAll(['connect', 'apply_best']);
+    }
+    if (_isVpnConnected) {
+      issues.add('الان اتصال برقرار است.');
+    }
+    if (issues.isEmpty) {
+      issues.add('مشکل حادی در سوابق اخیر دیده نشد. می‌توانید پینگ بگیرید یا سرور را عوض کنید.');
+      actions.addAll(['apply_best', 'ping']);
+    }
+    // بهترین و بدترین سرور از سابقه
+    String? worst;
+    int worstN = 0;
+    serversFail.forEach((k, v) {
+      if (v > worstN) {
+        worstN = v;
+        worst = k;
+      }
+    });
+    String? best;
+    int bestN = 0;
+    serversOk.forEach((k, v) {
+      if (v > bestN) {
+        bestN = v;
+        best = k;
+      }
+    });
+    final summary = StringBuffer();
+    summary.writeln('تشخیص از سوابق همین دستگاه:');
+    for (final i in issues) {
+      summary.writeln('• $i');
+    }
+    if (worst != null) summary.writeln('• سرور با بیشترین مشکل: $worst');
+    if (best != null) summary.writeln('• سرور پایدارتر در سابقه: $best');
+    summary.writeln('منبع: ${_activeConfigSource == 'local_config' ? 'کانفیگ شخصی' : 'حساب jetvpn'}');
+    return {
+      'text': summary.toString().trim(),
+      'actions': actions.toSet().toList(),
+      'worst': worst,
+      'best': best,
+      'issues': issues,
+    };
+  }
+
+  Future<void> _aiRunAction(String action, {Map<String, dynamic>? suggestion}) async {
+    switch (action) {
+      case 'apply_best':
+        final s = suggestion ?? await _computeJetAiSuggestion();
+        await _aiApplySuggestion(s);
+        break;
+      case 'refresh_sub':
+        await _onHomeRefreshTap();
+        break;
+      case 'smart_mode':
+        if (mounted) {
+          setState(() => connectionModeSmart = true);
+        }
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setBool('pref_connection_mode_smart', true);
+        } catch (_) {}
+        _showToast('مود هوشمند روشن شد');
+        break;
+      case 'manual_server':
+        if (mounted) {
+          setState(() => connectionModeSmart = false);
+        }
+        _showToast('مود دستی — سرور را از فهرست انتخاب کنید');
+        break;
+      case 'connect':
+        if (!_isVpnConnected && !isConnecting) {
+          await _toggleConnect();
+        }
+        break;
+      case 'ping':
+        await _pingAllServers(allowFallbackSwitch: false);
+        break;
+      case 'open_shop':
+        if (mounted) {
+          setState(() => _mainTabIndex = 1);
+          Navigator.of(context).maybePop();
+        }
+        break;
+      case 'open_renew':
+        await _openRenewPlans();
+        break;
+      default:
+        break;
+    }
+  }
+
   Future<void> _aiApplySuggestion(Map<String, dynamic> suggestion) async {
     final idx = suggestion['serverIndex'];
     if (idx is! int || idx < 0 || idx >= serverList.length) {
@@ -12996,43 +13202,58 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
         }
       }
     }
-    // خلاصه پلن‌های فروشگاه (بدون داده پرداخت)
+    // خلاصه پلن‌های فروشگاه با همان فیلدهای واقعی UI فروشگاه
     try {
       final planLines = <String>[];
-      for (final p in _shopFeaturedPlans.take(6)) {
-        final title = '${p['title'] ?? p['name'] ?? ''}';
-        final price = '${p['price'] ?? p['amount'] ?? ''}';
-        final vol = '${p['volume'] ?? p['traffic'] ?? p['data'] ?? ''}';
-        final days = '${p['days'] ?? p['duration'] ?? ''}';
-        if (title.isEmpty) continue;
-        planLines.add('- $title | قیمت: $price | حجم: $vol | مدت: $days');
+      void addPlan(Map p, {String? group}) {
+        final title = '${p['title'] ?? p['name'] ?? p['plan_key'] ?? ''}'.trim();
+        if (title.isEmpty) return;
+        final priceInt = _planPriceInt(p);
+        final priceTxt = priceInt != null
+            ? '$priceInt تومان'
+            : '${p['price_fmt'] ?? p['price'] ?? '—'}';
+        final vol = _planVolText(p);
+        final days = _planDaysText(p);
+        final badge = _planBadgeFromServer(p);
+        final g = (group != null && group.isNotEmpty) ? ' | دسته: $group' : '';
+        final b = badge.isNotEmpty ? ' | $badge' : '';
+        planLines.add('- $title | قیمت: $priceTxt | حجم: $vol | مدت: $days$b$g');
       }
-      if (_shopGroups.isNotEmpty) {
-        for (final g in _shopGroups.take(4)) {
-          final gt = '${g['title'] ?? g['cat'] ?? ''}';
-          if (gt.isEmpty) continue;
-          planLines.add('دسته: $gt');
-          final plans = g['plans'];
-          if (plans is List) {
-            for (final p in plans.take(3)) {
-              if (p is! Map) continue;
-              final title = '${p['title'] ?? p['name'] ?? ''}';
-              final price = '${p['price'] ?? p['amount'] ?? ''}';
-              if (title.isNotEmpty) planLines.add('  • $title ($price)');
-            }
-          }
+
+      for (final p in _shopFeaturedPlans) {
+        if (p is Map) addPlan(Map<String, dynamic>.from(p), group: '${p['_group'] ?? 'پیشنهادی'}');
+      }
+      for (final g in _shopGroups) {
+        if (g is! Map) continue;
+        final gt = '${g['title'] ?? g['cat'] ?? ''}';
+        final plans = g['plans'];
+        if (plans is! List) continue;
+        for (final p in plans) {
+          if (p is Map) addPlan(Map<String, dynamic>.from(p), group: gt);
         }
       }
-      if (planLines.isNotEmpty) {
-        buf.writeln('پلن‌های فعلی فروشگاه (ممکن است تغییر کند):');
-        for (final line in planLines.take(12)) {
+      // یکتا کردن خطوط تکراری
+      final seen = <String>{};
+      final unique = <String>[];
+      for (final line in planLines) {
+        if (seen.add(line)) unique.add(line);
+      }
+      if (unique.isNotEmpty) {
+        buf.writeln('=== فهرست پلن‌ها و قیمت‌های فعلی اپ (منبع معتبر) ===');
+        for (final line in unique.take(40)) {
           buf.writeln(line);
         }
+        buf.writeln('=== پایان فهرست پلن‌ها ===');
+      } else {
+        buf.writeln('فهرست پلن‌ها هنوز روی دستگاه بارگذاری نشده است.');
       }
     } catch (_) {}
-    buf.writeln('قوانین پاسخ: فارسی، کامل و کاربردی. هرگز درخواست کانفیگ خام، رمز، کلید API یا اطلاعات پرداخت نکن.');
-    buf.writeln('اگر داده کافی نیست بگو. پیشنهاد اتصال را به‌صورت توصیه متنی بده؛ دستور اجرای اتصال نده.');
-    buf.writeln('درباره پلن‌ها فقط بر اساس فهرست بالا جواب بده و بگو قیمت‌ها ممکن است در فروشگاه به‌روز شده باشد.');
+    buf.writeln('قوانین پاسخ:');
+    buf.writeln('- فارسی، کامل و کاربردی بنویس.');
+    buf.writeln('- اگر کاربر درباره اشتراک، پلن، قیمت، حجم یا مدت پرسید، حتماً از «فهرست پلن‌ها و قیمت‌های فعلی» بالا عدد و نام بده؛ فقط نگو برو فروشگاه.');
+    buf.writeln('- می‌توانی بگویی جزئیات خرید در تب فروشگاه است، ولی خود قیمت و مشخصات را از فهرست بالا اعلام کن.');
+    buf.writeln('- هرگز کانفیگ خام، رمز، کلید API یا اطلاعات پرداخت نخواه.');
+    buf.writeln('- پیشنهاد اتصال را فقط توصیه‌ای بده؛ دستور اجرای اتصال نده.');
     return buf.toString();
   }
 
@@ -13258,7 +13479,14 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     if (key.isEmpty) {
       return {'ok': false, 'code': 'no_key', 'msg': 'کلید Gemini وارد نشده است.'};
     }
-    final systemCtx = _geminiSafeContext(suggestion);
+    var systemCtx = _geminiSafeContext(suggestion);
+    try {
+      final diag = await _aiDiagnoseFromLog();
+      systemCtx = '$systemCtx
+
+وضعیت تشخیص اتصال:
+${diag['text']}';
+    } catch (_) {}
     final bodyStr = json.encode({
       'contents': [
         {
@@ -13379,6 +13607,12 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     String diagnosticAction = 'chat',
     String? preferredModel,
   }) async {
+    // قبل از پاسخ، پلن‌ها را در صورت نیاز تازه کن تا قیمت‌ها در context باشند
+    try {
+      if (!_shopPlansLoaded && _activeConfigSource != 'local_config') {
+        await _ensureShopData();
+      }
+    } catch (_) {}
     final meta = await _geminiEnsureMigrated();
     final activeId = meta['activeId']?.toString();
     List<String> tryModels = [];
@@ -13668,6 +13902,7 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
     String geminiReply = '';
     var showAddKey = false;
     var geminiLastAutoChecked = '';
+    var aiActionIds = <String>[];
     Map<String, dynamic> geminiMeta = {
       'activeId': null,
       'autoFailover': false,
@@ -14387,6 +14622,13 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                                     geminiBusy = false;
                                                     if (r['ok'] == true) {
                                                       geminiReply = '${r['text']}'.trim();
+                                                      // اقدامات پیش‌فرض مفید
+                                                      aiActionIds = [
+                                                        'apply_best',
+                                                        'refresh_sub',
+                                                        'open_renew',
+                                                        'open_shop',
+                                                      ];
                                                     } else {
                                                       showSheetMsg('${r['msg']}', error: true);
                                                     }
@@ -14432,6 +14674,28 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                             style: TextStyle(color: Color(0xFFA78BFA), fontSize: 12.5)),
                                       ),
                                     ],
+                                    // تشخیص سریع بدون نیاز به Gemini
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: TextButton.icon(
+                                        onPressed: geminiBusy
+                                            ? null
+                                            : () async {
+                                                setModal(() => geminiBusy = true);
+                                                final d = await _aiDiagnoseFromLog();
+                                                if (!ctx.mounted) return;
+                                                setModal(() {
+                                                  geminiBusy = false;
+                                                  geminiReply = '${d['text']}';
+                                                  aiActionIds = List<String>.from(
+                                                      (d['actions'] as List?)?.map((e) => '$e') ?? const []);
+                                                });
+                                              },
+                                        icon: const Icon(Icons.troubleshoot, size: 18, color: Color(0xFFA78BFA)),
+                                        label: const Text('چرا وصل نمی‌شود؟ / تشخیص اتصال',
+                                            style: TextStyle(color: Color(0xFFA78BFA), fontSize: 12.5)),
+                                      ),
+                                    ),
                                     if (geminiReply.isNotEmpty) ...[
                                       const SizedBox(height: 8),
                                       Container(
@@ -14449,6 +14713,42 @@ class _MainVpnScreenState extends State<MainVpnScreen> with TickerProviderStateM
                                               color: Colors.white70, fontSize: 13.5, height: 1.45),
                                         ),
                                       ),
+                                      if (aiActionIds.isNotEmpty) ...[
+                                        const SizedBox(height: 8),
+                                        const Text('اقدام سریع:',
+                                            style: TextStyle(color: Colors.white54, fontSize: 11.5)),
+                                        const SizedBox(height: 4),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 6,
+                                          children: [
+                                            for (final a in aiActionIds)
+                                              ActionChip(
+                                                backgroundColor: const Color(0xFF1A2438),
+                                                label: Text(
+                                                  {
+                                                    'apply_best': 'اعمال بهترین سرور',
+                                                    'refresh_sub': 'بروزرسانی اشتراک',
+                                                    'smart_mode': 'مود هوشمند',
+                                                    'manual_server': 'مود دستی',
+                                                    'connect': 'اتصال',
+                                                    'ping': 'پینگ سرورها',
+                                                    'open_shop': 'فروشگاه',
+                                                    'open_renew': 'تمدید',
+                                                  }[a] ??
+                                                      a,
+                                                  style: const TextStyle(color: Color(0xFF22D3EE), fontSize: 12),
+                                                ),
+                                                onPressed: geminiBusy
+                                                    ? null
+                                                    : () async {
+                                                        Navigator.pop(ctx);
+                                                        await _aiRunAction(a, suggestion: suggestion);
+                                                      },
+                                              ),
+                                          ],
+                                        ),
+                                      ],
                                     ],
                                   ],
                                 ),

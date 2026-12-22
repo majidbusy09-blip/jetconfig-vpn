@@ -458,3 +458,19 @@ The project/repository task namespace scan now owns both `os.scandir` iterators 
 - Phase 4 device test was confirmed successful by the user. CI/build passed in run `49278329080` on code head `fbec717dcb09bc41a627d71775d03aa75171682d`; user device test remains pending. No backend, bot, payment, server, V2Ray engine, production release, or merge was performed.
 - CI passed Flutter static analysis and application tests, built the debug smoke APK, built the arm64 release-mode validation APK, and verified the test package identity (`com.jetconfig.vpn.jetconfig_vpn.validation`), label (`JET VPN TEST`), APK signature, and sole native ABI (`arm64-v8a`).
 - Validation APK artifact: `JET-VPN-TEST-arm64-validation-847`, artifact ID `16746782784`, 67,448,324 bytes. Extracted APK SHA-256: `bec2bd010d268a54ce679d9ad641326b4cc6201e61ea27226a9b15b384dd3ad7`.
+
+
+## Latest JET VPN application source fingerprint — 2026-12-21
+
+- App source/version: `lib/main.dart` blob `a75cf47195e69822855b7ef4a87a508d71d5d571`; JET VPN `2.6.39+339`.
+- Source metrics: 15,924 lines / 678,925 UTF-8 bytes / 643,679 Unicode code points.
+- Validation source: PR #229 head; test APK validation run #883 succeeded. Public release remains subject to required checks and merge.
+
+
+## JET VPN release candidate — 2026-12-22
+
+- Application version: `2.6.40+340`; user-confirmed device test passed.
+- Source branch: `test/jet-vpn-2.6.39-drop-20261221`; PR #229.
+- Current `lib/main.dart` Git blob: `d3b6c9d7573f3a23c91f6dbf58ef95a9a8c32736`.
+- Source metrics: 15,937 lines / 679,367 UTF-8 bytes / 644,154 Unicode code points.
+- The lexical code index and this source fingerprint were regenerated from the exact PR source; no application source was modified during this documentation-only refresh.
